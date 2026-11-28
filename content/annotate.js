@@ -221,7 +221,7 @@
     el.appendChild(tag);
   }
   function drawWarn(el, pay) {
-    const info = pay || {}; pay = !!info.pay; const noRenew = !!info.noRenew;
+    const info = pay || {}; pay = !!info.pay; const noRenew = !!info.noRenew; const prem = !!info.prem;
     Array.prototype.filter.call(el.children, c => c.hasAttribute(WARN)).forEach(c => c.remove());
     if (getComputedStyle(el).display === 'none') return;
     if (!el.hasAttribute('data-tce-wnc')) {
@@ -230,9 +230,9 @@
     }
     const box = el.getBoundingClientRect(); const k = box.width ? el.offsetWidth / box.width : 1;
     textNodes(el).forEach(n => {
-      const v = n.nodeValue; WARN_RE.lastIndex = 0; let m;
-      while ((m = WARN_RE.exec(v))) {
-        if (!warnHit(m, pay, noRenew)) continue;
+      const v = n.nodeValue; const RE = prem ? /\d[\d,]*(?:\s*원)?/g : WARN_RE; RE.lastIndex = 0; let m;
+      while ((m = RE.exec(v))) {
+        if (!prem && !warnHit(m, pay, noRenew)) continue;
         if (m[0].startsWith('갱신') && m.index > 0 && v[m.index - 1] === '비') continue;
         const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
         const q = r.getBoundingClientRect(); if (q.width < 1) continue;
@@ -483,15 +483,25 @@
           // 상품명(보험명 줄 또는 첫 줄)에 '실손'이 든 보험은 갱신 경고 제외
           const nmRow = pt.rows.find(x => /^보험명$/.test(x.p.label.trim())) || pt.rows.find(x => x.tr === pt.t.querySelector('tr'));
           const silson = nmRow ? nmRow.p.prod.map(c => /실손/.test(c.textContent || '')) : [];
+          // 상품명에 '운전자'·'화재'가 든 보험인데 월납 보험료가 15,000원 이상이면 그 보험료에 경고
+          const premRow = pt.rows.find(x => x.p.label.replace(/\s+/g, '') === '월납보험료');
+          const bigPrem = premRow && nmRow ? nmRow.p.prod.map((c, j) => {
+            if (!/운전자|화재/.test(c.textContent || '')) return false;
+            const pc = premRow.p.prod[j]; const m = pc && (pc.textContent || '').replace(/,/g, '').match(/\d+/);
+            return !!m && +m[0] >= 15000;
+          }) : [];
           if (warnOn && pt.rows.some(x => /^(증권번호|갱신\s*유무)$/.test(x.p.label.trim()))) pt.rows.forEach(({ p }) => {
             const pay = /납입\s*기간/.test(p.label);
             const nameRow = /^보험명$/.test(p.label.trim()) || (p.prod[0] && p.prod[0].closest('tr') === pt.t.querySelector('tr'));
+            const isPrem = premRow && p === premRow.p;
             p.prod.forEach((c, j) => {
+              const prem = !!(isPrem && bigPrem[j]);
               const ci = nameRow && ciNames.has((c.textContent || '').trim());
               const noRenew = !!silson[j];
               const t = c.textContent.replace(/비갱신/g, ''); WARN_RE.lastIndex = 0; let m, hit = false;
               while ((m = WARN_RE.exec(t))) if (warnHit(m, pay, noRenew)) { hit = true; break; }
-              if (hit || ci) { warnCells.set(c, { pay, ci, noRenew }); if (root === document && keys[j]) { warnKeys.add(keys[j]); if (ci) ciKeys.add(keys[j]); } }
+              if (prem) hit = true;
+              if (hit || ci) { warnCells.set(c, { pay, ci, noRenew, prem }); if (root === document && keys[j]) { warnKeys.add(keys[j]); if (ci) ciKeys.add(keys[j]); } }
             });
           });
           pt.rows.forEach(({ p }) => {
@@ -1295,7 +1305,7 @@
           ${moreOpen ? `<div class="mo">
             ${mode === 'hl' ? `<div class="row2"><span>형광펜 적용</span><div class="seg sm"><button data-a="s-one" class="${scope === 'one' ? 'sel' : ''}">이 고객</button><button data-a="s-all" class="${scope === 'all' ? 'sel' : ''}">모든 고객</button></div></div>` : ''}
             <button class="tg ${diffLeft ? 'sel' : ''}" data-a="diffleft"><span>다른 피보험자 보험 맨 왼쪽</span><s></s></button>
-            <button class="tg ${warnOn ? 'sel' : ''}" data-a="warn"><span>⚠ 갱신·납입 20년 초과·CI 경고</span><s></s></button>
+            <button class="tg ${warnOn ? 'sel' : ''}" data-a="warn"><span>⚠ 갱신·납입 20년↑·CI·운전자/화재 보험료 경고</span><s></s></button>
             <div class="r dz">${ordered ? '<button class="chip" data-a="order-reset">CRM 원래 순서</button>' : ''}<button class="chip" data-a="clr-hl">형광펜 지우기</button><button class="chip" data-a="clr-ed">글자 원래대로</button><button class="chip" data-a="clr-bd">뱃지 지우기</button><button class="chip" data-a="clr-all">전부 지우기</button>${rules.length ? `<button class="chip" data-a="clr-rules">모든 고객 형광펜 ${rules.length}개 지우기</button>` : ''}</div>
             <button class="pw" data-a="disable">⏻ 표시 기능 끄기</button>
           </div>` : ''}
