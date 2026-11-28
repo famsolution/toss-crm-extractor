@@ -442,7 +442,14 @@
     cell.appendChild(el);
     // 🧲 가로도 자석 — 글자 바로 뒤('a') 또는 칸 오른쪽 끝('r')에 붙는다. 같은 칸 여러 개면 나란히.
     const w = el.offsetWidth, W = cell.clientWidth;
-    const slot = cell.__bdSlot || (cell.__bdSlot = { a: badgeTextEnd(cell) + 6, r: W - 4 });
+    if (!cell.__bdSlot) {
+      // 글자 끝과 '경고' 꼬리표 끝 중 더 오른쪽 뒤에 붙임
+      let a0 = badgeTextEnd(cell);
+      const box = cell.getBoundingClientRect(); const k = box.width ? cell.offsetWidth / box.width : 1;
+      Array.prototype.forEach.call(cell.querySelectorAll('.tce-warn-t'), t => { const r = t.getBoundingClientRect(); if (r.width) a0 = Math.max(a0, (r.right - box.left) * k - cell.clientLeft); });
+      cell.__bdSlot = { a: a0 + 6, r: W - 4 };
+    }
+    const slot = cell.__bdSlot;
     let left;
     if (auto && slot.a + w > W - 2) {
       // 자동 뱃지가 글자 옆에 안 들어가면 글자 바로 아래에 (글자를 가리지 않게)
@@ -512,6 +519,14 @@
           }) : [];
           // 갱신 유무가 '갱신형 보험'이면 월납 보험료 오른쪽에 '최대 3배 인상' 뱃지 (실손 제외, 화면에만 자동으로)
           const renewRow = pt.rows.find(x => x.p.label.replace(/\s+/g, '') === '갱신유무');
+          // 갱신형(보험·특약)이면 100세 − 보험나이 = 실제 납입 연수를 납입기간 오른쪽에
+          const payRow = pt.rows.find(x => /납입\s*기간/.test(x.p.label));
+          const ageM = (document.body.textContent || '').match(/보험\s*나이\s*(\d{1,3})\s*세/);
+          if (warnOn && renewRow && payRow && ageM && +ageM[1] < 100) payRow.p.prod.forEach((pc, j) => {
+            const rt = ((renewRow.p.prod[j] || {}).textContent || '').replace(/\s+/g, '');
+            const wo = data.warnOff || {};
+            if (/갱신형(보험|특약)/.test(rt) && !(keys[j] && wo[keys[j] + '|*'])) badgeQ.push([pc, { c: 'care', t: `100세까지 ${100 - +ageM[1]}년 납입`, pos: 'a' }, 'auto']);
+          });
           if (warnOn && renewRow && premRow) premRow.p.prod.forEach((pc, j) => {
             const rt = ((renewRow.p.prod[j] || {}).textContent || '').replace(/\s+/g, '');
             const wo = data.warnOff || {};
