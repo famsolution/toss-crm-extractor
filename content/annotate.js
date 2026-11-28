@@ -1136,7 +1136,9 @@
     // 번호표를 새로 만드는 건 칸 수·고치는 중·옮기는 중이 바뀔 때만 (스크롤 중 다시 만들면 입력칸이 사라짐)
     let ord = []; try { ord = currentOrder(); } catch (e) {}
     const wk = hs.map((h, i) => !warnKeys.has(ord[i]) ? 0 : ciKeys.has(ord[i]) ? 2 : 1);
-    const sig = hs.length + '#' + numEdit + '#' + (numBusy ? 1 : 0) + '#' + wk.join('');
+    // 숨긴 보험(빼기·만 보기)은 번호에서 빼고, 보이는 보험만 1,2,3… 차례로 번호를 매긴다
+    const visIdx = []; const ordOf = hs.map((h, i) => { if (h.hasAttribute(HIDE)) return -1; visIdx.push(i); return visIdx.length - 1; });
+    const sig = hs.length + '#' + numEdit + '#' + (numBusy ? 1 : 0) + '#' + wk.join('') + '#' + ordOf.join(',');
     if (numRoot.__sig === sig) { placeNums(); return; }
     numRoot.__sig = sig;
     numRoot.innerHTML = `<style>
@@ -1158,12 +1160,13 @@
       .g.on .ar{color:#4F46E5;background:#EEF0FF!important}
       .ed::selection{background:#C7D2FE;color:#3730A3}
     </style>` + hs.map((h, i) => {
-      const first = i === 0, last = i === hs.length - 1, dis = numBusy ? 'disabled' : '';
+      const o = ordOf[i]; if (o < 0) return '';
+      const first = o === 0, last = o === visIdx.length - 1, dis = numBusy ? 'disabled' : '';
       return `<div class="g${numBusy ? ' busy' : ''}${i === numEdit ? ' on' : ''}" data-i="${i}">`
         + `<button class="ar" data-mv="${i}:-1" ${first || numBusy ? 'disabled' : ''} title="왼쪽으로 한 칸">◀</button>`
         + (i === numEdit
-          ? `<span class="ed" data-k="${i}" contenteditable="true" spellcheck="false" title="옮길 번호를 쓰고 Enter (Esc 취소)">${i + 1}</span>`
-          : `<button class="n" data-k="${i}" ${dis} title="눌러서 번호를 바꾸면 그 자리로 옮깁니다">${i + 1}</button>`)
+          ? `<span class="ed" data-k="${i}" contenteditable="true" spellcheck="false" title="옮길 번호를 쓰고 Enter (Esc 취소)">${o + 1}</span>`
+          : `<button class="n" data-k="${i}" ${dis} title="눌러서 번호를 바꾸면 그 자리로 옮깁니다">${o + 1}</button>`)
         + `<button class="ar" data-mv="${i}:1" ${last || numBusy ? 'disabled' : ''} title="오른쪽으로 한 칸">▶</button>`
         + (wk[i] ? `<i class="wt">⚠ 경고${wk[i] === 2 ? '<b>· CI</b>' : ''}</i>` : '') + '</div>';
     }).join('');
@@ -1172,7 +1175,8 @@
       ev.preventDefault(); ev.stopPropagation();
       if (numBusy) return;
       const [i, d] = b.dataset.mv.split(':').map(Number);
-      moveByNumber(i, i + d);
+      const to = visIdx[ordOf[i] + d]; if (to == null) return;   // 바로 옆 '보이는' 보험 자리로
+      moveByNumber(i, to);
     }));
     numRoot.querySelectorAll('button.n').forEach(b => b.addEventListener('click', ev => {
       ev.preventDefault(); ev.stopPropagation();
@@ -1183,10 +1187,11 @@
     }));
     const inp = numRoot.querySelector('.ed');
     if (inp) {
-      const n = hs.length;
+      const n = visIdx.length;
       inp.addEventListener('input', () => { const v = inp.textContent.replace(/\D/g, '').slice(0, 2); if (v !== inp.textContent) { inp.textContent = v; } });
       const done = go => {
-        const from = Number(inp.dataset.k), to = Math.max(1, Math.min(n, parseInt(inp.textContent, 10) || from + 1)) - 1;
+        const from = Number(inp.dataset.k);
+        const to = visIdx[Math.max(1, Math.min(n, parseInt(inp.textContent, 10) || ordOf[from] + 1)) - 1];   // 보이는 번호 → 실제 자리
         numEdit = -1; numRoot.__sig = ''; drawNums();
         if (go && to !== from) moveByNumber(from, to);
       };
@@ -1239,7 +1244,8 @@
       snapshot();
       data.order = now;
       await saveCustomer();
-      toast(`🔢 ${from + 1}번 보험을 ${to + 1}번 자리로 옮기고 기억했습니다`);
+      const vo = i => headerCells().slice(0, i + 1).filter(h => !h.hasAttribute(HIDE)).length;   // 보이는 번호
+      toast(`🔢 ${vo(from)}번 보험을 ${vo(to)}번 자리로 옮기고 기억했습니다`);
       renderBar();
     } else toast('⚠ 이 자리로 옮기지 못했습니다 — CRM에서 직접 끌어 옮겨 주세요');
     numRoot && (numRoot.__sig = ''); drawNums();
