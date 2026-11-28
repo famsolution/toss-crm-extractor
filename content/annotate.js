@@ -525,7 +525,7 @@
           if (warnOn && renewRow && payRow && ageM && +ageM[1] < 100) payRow.p.prod.forEach((pc, j) => {
             const rt = ((renewRow.p.prod[j] || {}).textContent || '').replace(/\s+/g, '');
             const wo = data.warnOff || {};
-            if (/갱신형(보험|특약)/.test(rt) && !(keys[j] && wo[keys[j] + '|*'])) badgeQ.push([pc, { c: 'care', t: `100세까지 ${100 - +ageM[1]}년 납입`, pos: 'a' }, 'auto']);
+            if (/갱신형(보험|특약)/.test(rt) && !(keys[j] && wo[keys[j] + '|*'])) badgeQ.push([pc, { c: 'care', t: `${100 - +ageM[1]}년 납입`, pos: 'a' }, 'auto']);
           });
           if (warnOn && renewRow && premRow) premRow.p.prod.forEach((pc, j) => {
             const rt = ((renewRow.p.prod[j] || {}).textContent || '').replace(/\s+/g, '');
