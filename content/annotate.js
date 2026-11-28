@@ -1298,7 +1298,8 @@
       .top{display:flex;gap:8px;align-items:center}
       .wb{border:0;border-radius:99px;padding:9px 16px;font-weight:800;font-size:13.5px;color:#fff;background:linear-gradient(135deg,#F43F5E,#E11D2E);box-shadow:0 8px 22px rgba(225,29,46,.4);transition:transform .15s}
       .wb:hover{transform:translateY(-1px)}
-      .wb b{background:rgba(255,255,255,.28);border-radius:99px;padding:0 7px;margin-left:3px;font-size:12px}
+      .wb b{display:inline-block;min-width:34px;text-align:center;background:#fff;color:#E11D2E;border-radius:99px;padding:1px 8px;margin-left:4px;font-size:14px;font-weight:900}
+      .wb:disabled b{background:#F1F2F5;color:#9CA3AF}
       .wb:disabled{background:rgba(255,255,255,.92);color:#9CA3AF;box-shadow:0 1px 2px rgba(17,24,39,.06),0 8px 24px rgba(17,24,39,.12),inset 0 0 0 1px #E6E8EF;cursor:default;transform:none}
       .wl{width:100%;border:0;border-radius:12px;padding:10px 12px;font-weight:800;font-size:13px;color:#fff;background:linear-gradient(135deg,#F43F5E,#E11D2E);box-shadow:0 6px 16px rgba(225,29,46,.3);text-align:left}
       .wl b{float:right;background:rgba(255,255,255,.25);border-radius:99px;padding:0 8px;font-size:12px}
@@ -1331,7 +1332,7 @@
       .t{font-size:12.5px;font-weight:600;background:rgba(31,35,48,.94);backdrop-filter:blur(8px);color:#fff;border-radius:12px;padding:8px 13px;opacity:0;transform:translateY(-4px);transition:opacity .25s,transform .25s;max-width:320px;box-shadow:0 10px 28px rgba(17,24,39,.3);pointer-events:none}
     </style>
       <div class="w">
-        <div class="top">${enabled ? `<button class="wb" data-a="warnleft" ${warnKeys.size ? '' : 'disabled'} title="경고가 붙은 보험을 표 왼쪽으로 모읍니다 (Ctrl+Z 로 되돌리기)">⚠ 경고${warnKeys.size ? ` <b>${warnKeys.size}</b>` : ''}</button>` : ''}
+        <div class="top">${enabled ? `<button class="wb" data-a="warnleft" ${warnKeys.size ? '' : 'disabled'} title="경고가 붙은 상품 ${warnKeys.size}개 — 누르면 표 왼쪽으로 모읍니다 (Ctrl+Z 로 되돌리기)">⚠ 경고 상품 <b>${warnKeys.size}개</b></button>` : ''}
         <button class="fab ${mode ? 'on' : ''} ${!enabled ? 'off' : ''}" data-a="toggle"><i>${fabIcon}</i>${fabLabel}</button></div>
         ${barOpen ? `<div class="p">
           ${enabled ? `
