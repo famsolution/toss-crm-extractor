@@ -428,19 +428,29 @@
       if (getComputedStyle(cell).position === 'static') cell.style.setProperty('position', 'relative');
     }
     const st = badgeStyle(b.c);
-    const h = Math.max(16, Math.min(30, cell.clientHeight - 6));     // 🧲 줄 높이에 맞춤
+    const h = idx === 'auto' ? Math.max(16, Math.min(20, cell.clientHeight - 6)) : Math.max(16, Math.min(30, cell.clientHeight - 6));     // 🧲 줄 높이에 맞춤 (자동 뱃지는 작게)
+    const auto = idx === 'auto';   // 자동 뱃지(최대 3배 인상 등) — 누르거나 옮길 수 없음
     const el = document.createElement('div');
     el.setAttribute(BD, String(idx)); el.setAttribute('aria-hidden', 'true');
     el.setAttribute('data-t', b.t || st.t);
     el.style.cssText = `position:absolute;z-index:3;top:50%;transform:translateY(-50%);height:${h}px;left:0;box-sizing:border-box;`
       + `display:flex;align-items:center;padding:0 ${Math.round(h * 0.38)}px;border-radius:${Math.round(h * 0.32)}px;`
       + `background:${st.bg};color:${st.fg};box-shadow:inset 0 0 0 1px ${st.bd};font:700 ${Math.max(11, Math.round(h * 0.5))}px/1 "Pretendard","Toss Product Sans",-apple-system,"Malgun Gothic",sans-serif;`
-      + `white-space:nowrap;letter-spacing:-.2px;pointer-events:${mode === 'badge' ? 'auto' : 'none'};cursor:${mode === 'badge' ? 'grab' : 'default'};user-select:none;`;
+      + `white-space:nowrap;letter-spacing:-.2px;pointer-events:${mode === 'badge' && !auto ? 'auto' : 'none'};cursor:${mode === 'badge' && !auto ? 'grab' : 'default'};user-select:none;`;
     cell.appendChild(el);
     // 🧲 가로도 자석 — 글자 바로 뒤('a') 또는 칸 오른쪽 끝('r')에 붙는다. 같은 칸 여러 개면 나란히.
     const w = el.offsetWidth, W = cell.clientWidth;
     const slot = cell.__bdSlot || (cell.__bdSlot = { a: badgeTextEnd(cell) + 6, r: W - 4 });
     let left;
+    if (auto && slot.a + w > W - 2) {
+      // 자동 뱃지가 글자 옆에 안 들어가면 글자 바로 아래에 (글자를 가리지 않게)
+      const box = cell.getBoundingClientRect(); const k = box.width ? cell.offsetWidth / box.width : 1;
+      let bottom = 0, start = W;
+      textNodes(cell).forEach(n => { const r = document.createRange(); r.selectNodeContents(n); Array.prototype.forEach.call(r.getClientRects(), q => { if (q.width > 0) { bottom = Math.max(bottom, (q.bottom - box.top) * k - cell.clientTop); start = Math.min(start, (q.left - box.left) * k - cell.clientLeft); } }); });
+      el.style.top = Math.round(bottom + 1) + 'px'; el.style.transform = 'none';
+      el.style.left = Math.round(Math.max(2, Math.min(W - w - 2, start))) + 'px';
+      return;
+    }
     if (b.pos === 'r') { left = slot.r - w; slot.r = left - 4; }
     else { left = slot.a; slot.a = left + w + 4; }
     el.style.left = Math.round(Math.max(2, Math.min(W - w - 2, left))) + 'px';
@@ -498,6 +508,13 @@
             const since = new Date(+d[1], +d[2] - 1, +d[3]); const lim = new Date(); lim.setFullYear(lim.getFullYear() - 3);
             return since >= lim;
           }) : [];
+          // 갱신 유무가 '갱신형 보험'이면 월납 보험료 오른쪽에 '최대 3배 인상' 뱃지 (실손 제외, 화면에만 자동으로)
+          const renewRow = pt.rows.find(x => x.p.label.replace(/\s+/g, '') === '갱신유무');
+          if (warnOn && renewRow && premRow) premRow.p.prod.forEach((pc, j) => {
+            const rt = ((renewRow.p.prod[j] || {}).textContent || '').replace(/\s+/g, '');
+            const wo = data.warnOff || {};
+            if (/갱신형보험/.test(rt) && !silson[j] && !(keys[j] && wo[keys[j] + '|*'])) badgeQ.push([pc, { c: 'warn', t: '최대 3배 인상', pos: 'a' }, 'auto']);
+          });
           if (warnOn && pt.rows.some(x => /^(증권번호|갱신\s*유무)$/.test(x.p.label.trim()))) pt.rows.forEach(({ p }) => {
             const pay = /납입\s*기간/.test(p.label);
             const nameRow = /^보험명$/.test(p.label.trim()) || (p.prod[0] && p.prod[0].closest('tr') === pt.t.querySelector('tr'));
@@ -1649,7 +1666,7 @@
       const loc = locate(cell);
       if (loc && loc.col && loc.col !== '*') { ev.preventDefault(); ev.stopPropagation(); openPop(ev.clientX, ev.clientY, { kind: 'diff', key: loc.col }); return; }
     }
-    const bd = Array.prototype.find.call(cell.querySelectorAll('[' + BD + ']'), el => { const r = el.getBoundingClientRect(); return ev.clientX >= r.left - 2 && ev.clientX <= r.right + 2 && ev.clientY >= r.top - 2 && ev.clientY <= r.bottom + 2; });
+    const bd = Array.prototype.find.call(cell.querySelectorAll('[' + BD + ']:not([' + BD + '="auto"])'), el => { const r = el.getBoundingClientRect(); return ev.clientX >= r.left - 2 && ev.clientX <= r.right + 2 && ev.clientY >= r.top - 2 && ev.clientY <= r.bottom + 2; });
     if (bd) { ev.preventDefault(); ev.stopPropagation(); openPop(ev.clientX, ev.clientY, { kind: 'badge', idx: Number(bd.getAttribute(BD)) }); return; }
     if (warnCells.has(cell)) {
       const loc = locate(cell);
