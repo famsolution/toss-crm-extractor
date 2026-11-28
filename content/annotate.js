@@ -230,7 +230,7 @@
     }
     const box = el.getBoundingClientRect(); const k = box.width ? el.offsetWidth / box.width : 1;
     textNodes(el).forEach(n => {
-      const v = n.nodeValue; const RE = prem ? /\d[\d,]*(?:\s*원)?/g : WARN_RE; RE.lastIndex = 0; let m;
+      const v = n.nodeValue; const RE = prem ? /\d{4}[-.\/]\d{1,2}[-.\/]\d{1,2}|\d[\d,]*(?:\s*원)?/g : WARN_RE; RE.lastIndex = 0; let m;
       while ((m = RE.exec(v))) {
         if (!prem && !warnHit(m, pay, noRenew)) continue;
         if (m[0].startsWith('갱신') && m.index > 0 && v[m.index - 1] === '비') continue;
@@ -490,14 +490,22 @@
             const pc = premRow.p.prod[j]; const m = pc && (pc.textContent || '').replace(/,/g, '').match(/\d+/);
             return !!m && +m[0] >= 15000;
           }) : [];
+          // 월납 보험료 10만원 이상 + 계약한 지 3년 이내 → 보험료·계약일에 경고
+          const contRow = pt.rows.find(x => x.p.label.replace(/\s+/g, '') === '계약일');
+          const newBig = premRow && contRow ? premRow.p.prod.map((pc, j) => {
+            const m = (pc.textContent || '').replace(/,/g, '').match(/\d+/); if (!m || +m[0] < 100000) return false;
+            const d = ((contRow.p.prod[j] || {}).textContent || '').match(/(\d{4})[-.\/](\d{1,2})[-.\/](\d{1,2})/); if (!d) return false;
+            const since = new Date(+d[1], +d[2] - 1, +d[3]); const lim = new Date(); lim.setFullYear(lim.getFullYear() - 3);
+            return since >= lim;
+          }) : [];
           if (warnOn && pt.rows.some(x => /^(증권번호|갱신\s*유무)$/.test(x.p.label.trim()))) pt.rows.forEach(({ p }) => {
             const pay = /납입\s*기간/.test(p.label);
             const nameRow = /^보험명$/.test(p.label.trim()) || (p.prod[0] && p.prod[0].closest('tr') === pt.t.querySelector('tr'));
-            const isPrem = premRow && p === premRow.p;
+            const isPrem = premRow && p === premRow.p, isCont = contRow && p === contRow.p;
             p.prod.forEach((c, j) => {
               const wo = data.warnOff || {};
               if (keys[j] && (wo[keys[j] + '|*'] || wo[keys[j] + '|' + p.label])) return;   // 손으로 해제한 경고
-              const prem = !!(isPrem && bigPrem[j]);
+              const prem = !!(isPrem && (bigPrem[j] || newBig[j])) || !!(isCont && newBig[j]);
               const ci = nameRow && ciNames.has((c.textContent || '').trim());
               const noRenew = !!silson[j];
               const t = c.textContent.replace(/비갱신/g, ''); WARN_RE.lastIndex = 0; let m, hit = false;
@@ -525,7 +533,7 @@
       drawAll();
       badgeQ.forEach(([c, b, bi]) => drawBadge(c, b, bi));
     } finally { setTimeout(() => { applying = false; }, 0); }
-    if (barOpen && warnKeys.size !== lastWarnN) { lastWarnN = warnKeys.size; setTimeout(renderBar, 0); }
+    if (warnKeys.size !== lastWarnN) { lastWarnN = warnKeys.size; setTimeout(renderBar, 0); }
     if (painted.size && document.querySelector('[role="dialog"]')) { setTimeout(scheduleRedraw, 400); setTimeout(scheduleRedraw, 1200); }
   }
 
@@ -1270,6 +1278,11 @@
       .hint{font-size:12px;color:#4B5163;line-height:1.6;background:linear-gradient(180deg,#F7F7FF,#F3F4FB);border-radius:12px;padding:9px 11px;box-shadow:inset 0 0 0 1px #E8E9F7}
       .hr{height:1px;background:#EEF0F4;margin:0 -2px}
       .tools{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+      .top{display:flex;gap:8px;align-items:center}
+      .wb{border:0;border-radius:99px;padding:9px 16px;font-weight:800;font-size:13.5px;color:#fff;background:linear-gradient(135deg,#F43F5E,#E11D2E);box-shadow:0 8px 22px rgba(225,29,46,.4);transition:transform .15s}
+      .wb:hover{transform:translateY(-1px)}
+      .wb b{background:rgba(255,255,255,.28);border-radius:99px;padding:0 7px;margin-left:3px;font-size:12px}
+      .wb:disabled{background:rgba(255,255,255,.92);color:#9CA3AF;box-shadow:0 1px 2px rgba(17,24,39,.06),0 8px 24px rgba(17,24,39,.12),inset 0 0 0 1px #E6E8EF;cursor:default;transform:none}
       .wl{width:100%;border:0;border-radius:12px;padding:10px 12px;font-weight:800;font-size:13px;color:#fff;background:linear-gradient(135deg,#F43F5E,#E11D2E);box-shadow:0 6px 16px rgba(225,29,46,.3);text-align:left}
       .wl b{float:right;background:rgba(255,255,255,.25);border-radius:99px;padding:0 8px;font-size:12px}
       .wl:hover{filter:brightness(1.05)}
@@ -1301,7 +1314,8 @@
       .t{font-size:12.5px;font-weight:600;background:rgba(31,35,48,.94);backdrop-filter:blur(8px);color:#fff;border-radius:12px;padding:8px 13px;opacity:0;transform:translateY(-4px);transition:opacity .25s,transform .25s;max-width:320px;box-shadow:0 10px 28px rgba(17,24,39,.3);pointer-events:none}
     </style>
       <div class="w">
-        <button class="fab ${mode ? 'on' : ''} ${!enabled ? 'off' : ''}" data-a="toggle"><i>${fabIcon}</i>${fabLabel}</button>
+        <div class="top">${enabled ? `<button class="wb" data-a="warnleft" ${warnKeys.size ? '' : 'disabled'} title="경고가 붙은 보험을 표 왼쪽으로 모읍니다 (Ctrl+Z 로 되돌리기)">⚠ 경고${warnKeys.size ? ` <b>${warnKeys.size}</b>` : ''}</button>` : ''}
+        <button class="fab ${mode ? 'on' : ''} ${!enabled ? 'off' : ''}" data-a="toggle"><i>${fabIcon}</i>${fabLabel}</button></div>
         ${barOpen ? `<div class="p">
           ${enabled ? `
           <div class="tools">
@@ -1322,7 +1336,6 @@
           ${!mode ? `<div class="tip">표를 눌러도 아무것도 바뀌지 않아요</div>` : ''}
           <div class="hr"></div>
           <button class="tg ${numsOn ? 'sel' : ''}" data-a="nums"><span>🔢 번호로 순서 바꾸기</span><s></s></button>
-          <button class="wl" data-a="warnleft" ${warnKeys.size ? '' : 'disabled'}>⚠ 경고 보험 왼쪽으로 모으기${warnKeys.size ? ` <b>${warnKeys.size}개</b>` : ''}</button>
           <div class="row2"><span title="계약자와 피보험자가 다른 보험">👥 다른 피보험자</span>
             <div class="seg sm" title="계약자/피보험자 칸이나 보험 이름에서 오른쪽 클릭하면 직접 분류를 바꿀 수 있어요"><button data-a="dv-all" class="${!hideDiff ? 'sel' : ''}">전부</button><button data-a="dv-hide" class="${hideDiff === 'hide' ? 'sel' : ''}">빼기</button><button data-a="dv-only" class="${hideDiff === 'only' ? 'sel' : ''}">만 보기</button></div></div>
           ${hideDiff ? '<div class="tip">분류가 틀리면 계약자/피보험자 칸 <b>오른쪽 클릭</b></div>' : ''}
@@ -1332,7 +1345,7 @@
           ${moreOpen ? `<div class="mo">
             ${mode === 'hl' ? `<div class="row2"><span>형광펜 적용</span><div class="seg sm"><button data-a="s-one" class="${scope === 'one' ? 'sel' : ''}">이 고객</button><button data-a="s-all" class="${scope === 'all' ? 'sel' : ''}">모든 고객</button></div></div>` : ''}
             <button class="tg ${diffLeft ? 'sel' : ''}" data-a="diffleft"><span>다른 피보험자 보험 맨 왼쪽</span><s></s></button>
-            <button class="tg ${warnOn ? 'sel' : ''}" data-a="warn"><span>⚠ 갱신·납입 20년↑·CI·운전자/화재 보험료 경고</span><s></s></button>
+            <button class="tg ${warnOn ? 'sel' : ''}" data-a="warn"><span>⚠ 경고 표시 (갱신·납입 20년↑·CI·보험료)</span><s></s></button>
             <div class="r dz">${ordered ? '<button class="chip" data-a="order-reset">CRM 원래 순서</button>' : ''}<button class="chip" data-a="clr-hl">형광펜 지우기</button><button class="chip" data-a="clr-ed">글자 원래대로</button><button class="chip" data-a="clr-bd">뱃지 지우기</button>${Object.keys(data.warnOff || {}).length ? `<button class="chip" data-a="wo-reset">해제한 경고 ${Object.keys(data.warnOff).length}개 되살리기</button>` : ''}<button class="chip" data-a="clr-all">전부 지우기</button>${rules.length ? `<button class="chip" data-a="clr-rules">모든 고객 형광펜 ${rules.length}개 지우기</button>` : ''}</div>
             <button class="pw" data-a="disable">⏻ 표시 기능 끄기</button>
           </div>` : ''}
