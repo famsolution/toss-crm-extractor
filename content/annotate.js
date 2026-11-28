@@ -502,6 +502,8 @@
           // 상품명(보험명 줄 또는 첫 줄)에 '실손'이 든 보험은 갱신 경고 제외
           const nmRow = pt.rows.find(x => /^보험명$/.test(x.p.label.trim())) || pt.rows.find(x => x.tr === pt.t.querySelector('tr'));
           const silson = nmRow ? nmRow.p.prod.map(c => /실손/.test(c.textContent || '')) : [];
+          // 자동차보험은 경고·자동 뱃지 모두 제외
+          const carIns = nmRow ? nmRow.p.prod.map(c => /자동차\s*보험/.test(c.textContent || '')) : [];
           // 상품명에 '운전자'·'화재'가 든 보험인데 월납 보험료가 15,000원 이상이면 그 보험료에 경고
           const premRow = pt.rows.find(x => x.p.label.replace(/\s+/g, '') === '월납보험료');
           const bigPrem = premRow && nmRow ? nmRow.p.prod.map((c, j) => {
@@ -525,12 +527,12 @@
           if (warnOn && renewRow && payRow && ageM && +ageM[1] < 100) payRow.p.prod.forEach((pc, j) => {
             const rt = ((renewRow.p.prod[j] || {}).textContent || '').replace(/\s+/g, '');
             const wo = data.warnOff || {};
-            if (/갱신형(보험|특약)/.test(rt) && !(keys[j] && wo[keys[j] + '|*'])) badgeQ.push([pc, { c: 'care', t: `${100 - +ageM[1]}년 납입`, pos: 'a' }, 'auto']);
+            if (/갱신형(보험|특약)/.test(rt) && !carIns[j] && !(keys[j] && wo[keys[j] + '|*'])) badgeQ.push([pc, { c: 'care', t: `${100 - +ageM[1]}년 납입`, pos: 'a' }, 'auto']);
           });
           if (warnOn && renewRow && premRow) premRow.p.prod.forEach((pc, j) => {
             const rt = ((renewRow.p.prod[j] || {}).textContent || '').replace(/\s+/g, '');
             const wo = data.warnOff || {};
-            if (/갱신형보험/.test(rt) && !silson[j] && !(keys[j] && wo[keys[j] + '|*'])) badgeQ.push([pc, { c: 'warn', t: '최대 3배 인상 예정', pos: 'a' }, 'auto']);
+            if (/갱신형보험/.test(rt) && !silson[j] && !carIns[j] && !(keys[j] && wo[keys[j] + '|*'])) badgeQ.push([pc, { c: 'warn', t: '최대 3배 인상 예정', pos: 'a' }, 'auto']);
           });
           if (warnOn && pt.rows.some(x => /^(증권번호|갱신\s*유무)$/.test(x.p.label.trim()))) pt.rows.forEach(({ p }) => {
             const pay = /납입\s*기간/.test(p.label);
@@ -539,6 +541,7 @@
             p.prod.forEach((c, j) => {
               const wo = data.warnOff || {};
               if (keys[j] && (wo[keys[j] + '|*'] || wo[keys[j] + '|' + p.label])) return;   // 손으로 해제한 경고
+              if (carIns[j]) return;   // 자동차보험 제외
               const prem = !!(isPrem && (bigPrem[j] || newBig[j])) || !!(isCont && newBig[j]);
               const ci = nameRow && ciNames.has((c.textContent || '').trim());
               const noRenew = !!silson[j];
