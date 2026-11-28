@@ -1109,7 +1109,7 @@
       .n:hover{background:rgba(255,255,255,.16)}
       .ar{width:26px;font-size:15px!important;opacity:.85;background:rgba(0,0,0,.12)!important}
       .ar:first-child{border-radius:12px 0 0 12px!important}.ar:last-child{border-radius:0 12px 12px 0!important}
-      .g .wt{position:absolute;font-style:normal;left:50%;top:-15px;transform:translateX(-50%);pointer-events:none;font:800 11px/1 -apple-system,"Pretendard","Malgun Gothic",sans-serif;color:#fff;background:#EF2B2B;border-radius:6px;padding:3px 6px;white-space:nowrap;box-shadow:0 0 0 2px #fff,0 2px 6px rgba(239,43,43,.45)}
+      .g .wt{position:absolute;font-style:normal;left:50%;top:-19px;transform:translateX(-50%);pointer-events:none;font:900 13px/1 -apple-system,"Pretendard","Malgun Gothic",sans-serif;color:#E11D2E;white-space:nowrap;letter-spacing:-.2px;text-shadow:0 0 2px #fff,0 0 3px #fff,0 0 4px #fff}
       .ar:hover{opacity:1;background:rgba(0,0,0,.25)!important}
       .ar:disabled{opacity:.25;cursor:default;background:rgba(0,0,0,.12)!important}
       .g.busy button{cursor:wait}
