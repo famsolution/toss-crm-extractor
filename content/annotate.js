@@ -55,7 +55,7 @@
     rules = Array.isArray(st.anno_rules) ? st.anno_rules : [];
     const res = cid ? await send({ action: 'annoLoad', cid }) : null;
     data = (res && res.ok && res.data) || { hl: [], edits: [], order: null };
-    data.hl = data.hl || []; data.edits = data.edits || []; data.badges = data.badges || []; data.diffOv = data.diffOv || {};
+    data.hl = data.hl || []; data.edits = data.edits || []; data.badges = data.badges || []; data.diffOv = data.diffOv || {}; data.warnOff = data.warnOff || {};
   }
   async function saveCustomer() { if (cid) await send({ action: 'annoSave', cid, data }); }
   function saveRules() { try { chrome.storage.local.set({ anno_rules: rules }); } catch (e) {} }
@@ -495,6 +495,8 @@
             const nameRow = /^보험명$/.test(p.label.trim()) || (p.prod[0] && p.prod[0].closest('tr') === pt.t.querySelector('tr'));
             const isPrem = premRow && p === premRow.p;
             p.prod.forEach((c, j) => {
+              const wo = data.warnOff || {};
+              if (keys[j] && (wo[keys[j] + '|*'] || wo[keys[j] + '|' + p.label])) return;   // 손으로 해제한 경고
               const prem = !!(isPrem && bigPrem[j]);
               const ci = nameRow && ciNames.has((c.textContent || '').trim());
               const noRenew = !!silson[j];
@@ -1331,7 +1333,7 @@
             ${mode === 'hl' ? `<div class="row2"><span>형광펜 적용</span><div class="seg sm"><button data-a="s-one" class="${scope === 'one' ? 'sel' : ''}">이 고객</button><button data-a="s-all" class="${scope === 'all' ? 'sel' : ''}">모든 고객</button></div></div>` : ''}
             <button class="tg ${diffLeft ? 'sel' : ''}" data-a="diffleft"><span>다른 피보험자 보험 맨 왼쪽</span><s></s></button>
             <button class="tg ${warnOn ? 'sel' : ''}" data-a="warn"><span>⚠ 갱신·납입 20년↑·CI·운전자/화재 보험료 경고</span><s></s></button>
-            <div class="r dz">${ordered ? '<button class="chip" data-a="order-reset">CRM 원래 순서</button>' : ''}<button class="chip" data-a="clr-hl">형광펜 지우기</button><button class="chip" data-a="clr-ed">글자 원래대로</button><button class="chip" data-a="clr-bd">뱃지 지우기</button><button class="chip" data-a="clr-all">전부 지우기</button>${rules.length ? `<button class="chip" data-a="clr-rules">모든 고객 형광펜 ${rules.length}개 지우기</button>` : ''}</div>
+            <div class="r dz">${ordered ? '<button class="chip" data-a="order-reset">CRM 원래 순서</button>' : ''}<button class="chip" data-a="clr-hl">형광펜 지우기</button><button class="chip" data-a="clr-ed">글자 원래대로</button><button class="chip" data-a="clr-bd">뱃지 지우기</button>${Object.keys(data.warnOff || {}).length ? `<button class="chip" data-a="wo-reset">해제한 경고 ${Object.keys(data.warnOff).length}개 되살리기</button>` : ''}<button class="chip" data-a="clr-all">전부 지우기</button>${rules.length ? `<button class="chip" data-a="clr-rules">모든 고객 형광펜 ${rules.length}개 지우기</button>` : ''}</div>
             <button class="pw" data-a="disable">⏻ 표시 기능 끄기</button>
           </div>` : ''}
           ` : `<div class="tip">꺼져 있어요. 켜면 저장한 표시가 다시 나와요.</div>
@@ -1374,6 +1376,7 @@
       if (!confirmBox('기억한 보험 순서를 지우고 원래 순서로 돌아갈까요? (페이지를 새로 불러옵니다)')) return;
       snapshot(); data.order = null; await saveCustomer(); location.reload(); return;
     }
+    else if (a === 'wo-reset') { snapshot(); data.warnOff = {}; await saveCustomer(); applyAll(); toast('⚠ 해제한 경고를 모두 다시 표시합니다'); }
     else if (a === 'clr-bd') {
       if (!data.badges.length) { toast('붙인 뱃지가 없습니다'); return; }
       snapshot(); data.badges = []; await saveCustomer(); applyAll(); toast('🏷 이 고객의 뱃지를 모두 지웠습니다 (↶ 로 되돌릴 수 있음)');
@@ -1531,6 +1534,13 @@
         <div class="r">${BADGES.map(x => `<button class="bdg ${b.c === x.k ? 'sel' : ''}" data-p="c-${x.k}" style="background:${x.bg};color:${x.fg};box-shadow:inset 0 0 0 1px ${x.bd}">${x.t}</button>`).join('')}</div>
         <div class="r"><input class="in" maxlength="12" value="${String(b.t || '').replace(/"/g, '&quot;')}" placeholder="글자"><button class="ok" data-p="txt">바꾸기</button></div>
         <div class="r"><button class="del" data-p="del">🗑 삭제</button><button class="x" data-p="close">닫기</button></div>`;
+    } else if (ref.kind === 'warn') {
+      body = `<div class="h">⚠ 경고 해제 <small>${String(ref.row).replace(/</g, '&lt;')}</small></div>
+        <div class="col">
+          <button class="opt" data-p="wo-cell">🔕 이 칸 경고만 해제</button>
+          <button class="opt" data-p="wo-all">🔕 이 보험 경고 모두 해제</button>
+        </div>
+        <div class="r"><button class="x" data-p="close" style="flex:1">닫기</button></div>`;
     } else if (ref.kind === 'diff') {
       const ov = data.diffOv[ref.key];
       const saved = data.diffOv[ref.key]; delete data.diffOv[ref.key];
@@ -1541,6 +1551,8 @@
           <button class="opt ${ov === 'diff' ? 'sel' : ''}" data-p="ov-diff">👥 다른 피보험자로</button>
           <button class="opt ${!ov ? 'sel' : ''}" data-p="ov-auto">↺ 자동 판단대로</button>
         </div>
+        ${data.warnOff[ref.key + '|*'] ? '<button class="opt" data-p="wo-on">⚠ 이 보험 경고 다시 표시</button>'
+          : (warnKeys.has(ref.key) ? '<button class="opt" data-p="wo-all">🔕 이 보험 경고 모두 해제</button>' : '')}
         <div class="r"><button class="x" data-p="close" style="flex:1">닫기</button></div>`;
     } else {
       const h = ref.h;
@@ -1578,6 +1590,15 @@
     const ref = popRef; if (!ref) return;
     if (a === 'close') { closePop(); return; }
     snapshot();
+    if (a.startsWith('wo-')) {
+      const k = ref.key;
+      if (a === 'wo-cell') data.warnOff[k + '|' + ref.row] = 1;
+      else if (a === 'wo-all') data.warnOff[k + '|*'] = 1;
+      else if (a === 'wo-on') Object.keys(data.warnOff).forEach(x => { if (x.startsWith(k + '|')) delete data.warnOff[x]; });
+      closePop(); await saveCustomer(); applyAll(); renderBar();
+      toast(a === 'wo-on' ? '⚠ 이 보험의 경고를 다시 표시합니다' : '🔕 경고를 해제했습니다 (Ctrl+Z 로 되돌리기)');
+      return;
+    }
     if (ref.kind === 'diff') {
       const v = a.slice(3);
       if (v === 'auto') delete data.diffOv[ref.key]; else data.diffOv[ref.key] = v;
@@ -1617,6 +1638,10 @@
     }
     const bd = Array.prototype.find.call(cell.querySelectorAll('[' + BD + ']'), el => { const r = el.getBoundingClientRect(); return ev.clientX >= r.left - 2 && ev.clientX <= r.right + 2 && ev.clientY >= r.top - 2 && ev.clientY <= r.bottom + 2; });
     if (bd) { ev.preventDefault(); ev.stopPropagation(); openPop(ev.clientX, ev.clientY, { kind: 'badge', idx: Number(bd.getAttribute(BD)) }); return; }
+    if (warnCells.has(cell)) {
+      const loc = locate(cell);
+      if (loc && loc.col && loc.col !== '*') { ev.preventDefault(); ev.stopPropagation(); openPop(ev.clientX, ev.clientY, { kind: 'warn', key: loc.col, row: loc.row }); return; }
+    }
     const h = hlAt(cell);
     if (h) { ev.preventDefault(); ev.stopPropagation(); openPop(ev.clientX, ev.clientY, { kind: 'hl', h }); }
   }, true);
