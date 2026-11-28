@@ -55,7 +55,7 @@
     rules = Array.isArray(st.anno_rules) ? st.anno_rules : [];
     const res = cid ? await send({ action: 'annoLoad', cid }) : null;
     data = (res && res.ok && res.data) || { hl: [], edits: [], order: null };
-    data.hl = data.hl || []; data.edits = data.edits || []; data.badges = data.badges || [];
+    data.hl = data.hl || []; data.edits = data.edits || []; data.badges = data.badges || []; data.diffOv = data.diffOv || {};
   }
   async function saveCustomer() { if (cid) await send({ action: 'annoSave', cid, data }); }
   function saveRules() { try { chrome.storage.local.set({ anno_rules: rules }); } catch (e) {} }
@@ -188,7 +188,47 @@
       });
     });
   }
-  function drawAll() { painted.forEach((color, el) => { if (el.isConnected) drawCell(el, color); }); }
+  // ⚠ '30년'·'갱신' 경고 — 위쪽 표에서 그 낱말에 굵은 빨간 원(깜빡임) + '경고'. ('비갱신'은 제외)
+  const WARN = 'data-tce-warn';
+  const WARN_RE = /30\s*년|갱신형?/g;
+  const warnCells = new Set();
+  let warnOn = true;
+  try { chrome.storage.local.get(['anno_warn'], v => { warnOn = !(v && v.anno_warn === false); scheduleApply(); }); } catch (e) {}
+  function drawWarn(el) {
+    Array.prototype.filter.call(el.children, c => c.hasAttribute(WARN)).forEach(c => c.remove());
+    if (getComputedStyle(el).display === 'none') return;
+    if (!el.hasAttribute('data-tce-wnc')) {
+      el.setAttribute('data-tce-wnc', el.style.getPropertyValue('position') || '-');
+      if (getComputedStyle(el).position === 'static') el.style.setProperty('position', 'relative');
+    }
+    const box = el.getBoundingClientRect(); const k = box.width ? el.offsetWidth / box.width : 1;
+    textNodes(el).forEach(n => {
+      const v = n.nodeValue; WARN_RE.lastIndex = 0; let m;
+      while ((m = WARN_RE.exec(v))) {
+        if (m[0].startsWith('갱신') && m.index > 0 && v[m.index - 1] === '비') continue;
+        const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
+        const q = r.getBoundingClientRect(); if (q.width < 1) continue;
+        const x = (q.left - box.left) * k - el.clientLeft, y = (q.top - box.top) * k - el.clientTop, w = q.width * k, h = q.height * k;
+        const pad = Math.max(5, h * 0.35);
+        const o = document.createElement('div'); o.setAttribute(WARN, ''); o.setAttribute('aria-hidden', 'true'); o.className = 'tce-warn';
+        o.style.cssText = `position:absolute;left:${(x - pad).toFixed(1)}px;top:${(y - pad * 0.55).toFixed(1)}px;width:${(w + pad * 2).toFixed(1)}px;height:${(h + pad * 1.1).toFixed(1)}px;`
+          + 'border:3px solid #EF2B2B;border-radius:50%;box-sizing:border-box;pointer-events:none;z-index:4;';
+        const tag = document.createElement('div'); tag.setAttribute(WARN, ''); tag.setAttribute('aria-hidden', 'true'); tag.className = 'tce-warn tce-warn-t';
+        tag.style.cssText = `position:absolute;left:${(x + w + pad - 6).toFixed(1)}px;top:${(y - pad * 0.55 - 9).toFixed(1)}px;pointer-events:none;z-index:5;`;
+        el.appendChild(o); el.appendChild(tag);
+      }
+    });
+  }
+  function drawAll() { painted.forEach((color, el) => { if (el.isConnected) drawCell(el, color); }); warnCells.forEach(el => { if (el.isConnected) drawWarn(el); }); }
+  function unWarnAll() {
+    warnCells.clear();
+    document.querySelectorAll('[' + WARN + ']').forEach(e => e.remove());
+    document.querySelectorAll('[data-tce-wnc]').forEach(c => {
+      const v = c.getAttribute('data-tce-wnc');
+      if (v && v !== '-') c.style.setProperty('position', v); else if (!c.hasAttribute(MARK) && !c.hasAttribute('data-tce-bdc')) c.style.removeProperty('position');
+      c.removeAttribute('data-tce-wnc');
+    });
+  }
   function unpaintAll() {
     painted.clear();
     document.querySelectorAll('[' + HL + ']').forEach(el => el.remove());
@@ -343,7 +383,11 @@
   const BD = 'data-tce-bd';
   (function badgeCss() {
     const st = document.createElement('style'); st.setAttribute('data-tce-ui', '1');
-    st.textContent = '[data-tce-bd]::after,[data-tce-ghost]::after{content:attr(data-t)}[data-tce-bd].tce-drag{opacity:.35}';
+    st.textContent = '[data-tce-bd]::after,[data-tce-ghost]::after{content:attr(data-t)}[data-tce-bd].tce-drag{opacity:.35}'
+      + '@keyframes tceBlink{0%,100%{opacity:1}50%{opacity:.15}}'
+      + '.tce-warn{animation:tceBlink 1s ease-in-out infinite}'
+      + '.tce-warn-t::after{content:"경고";display:block;font:800 10.5px/1 "Pretendard",-apple-system,"Malgun Gothic",sans-serif;color:#fff;background:#EF2B2B;border-radius:6px;padding:3px 5px;white-space:nowrap;box-shadow:0 2px 6px rgba(239,43,43,.4)}'
+      + 'html[data-sdh-capturing] .tce-warn{animation:none!important;opacity:1!important}';
     (document.head || document.documentElement).appendChild(st);
   })();
   function badgeStyle(k) { return BADGES.find(b => b.k === k) || BADGES[3]; }
@@ -395,7 +439,7 @@
     if (applying) return;
     applying = true;
     try {
-      unBadgeAll(); unpaintAll(); restoreEdits(); unhideAll(); hiddenN = 0;
+      unWarnAll(); unBadgeAll(); unpaintAll(); restoreEdits(); unhideAll(); hiddenN = 0;
       if (!enabled || !cid) return;
       const badgeQ = [];
       roots().forEach(root => {
@@ -404,6 +448,7 @@
         if (hideDiff) { if (root === document) scan.parsed = parsed.filter(pt => !pt.t.closest('[role="dialog"]')); const hn = hideDiffCols(scan); if (root === document) hiddenN = hn; scan.parsed = parsed; if (hn) fixSummary(root); }
         parsed.forEach(pt => {
           if (root === document && pt.t.closest('[role="dialog"]')) return;   // 미리보기 표는 따로
+          if (warnOn && pt.rows.some(x => /^(증권번호|갱신\s*유무)$/.test(x.p.label.trim()))) pt.rows.forEach(({ p }) => p.prod.forEach(c => { WARN_RE.lastIndex = 0; if (WARN_RE.test(c.textContent.replace(/비갱신/g, ''))) warnCells.add(c); }));
           pt.rows.forEach(({ p }) => {
             const rowRule = rules.find(r => r.sec === pt.sec && r.row === p.label);
             const rowHl = data.hl.find(h => h.sec === pt.sec && h.row === p.label && h.col === '*');
@@ -766,6 +811,9 @@
         break;
       }
     }
+    // 손으로 정한 분류가 우선 — 'same' = 계약자·피보험자 같은 쪽(본인 포함), 'diff' = 다른 피보험자
+    const ov = (data && data.diffOv) || {};
+    keys.forEach(k => { if (ov[k] === 'same') out.delete(k); else if (ov[k] === 'diff') out.add(k); });
     return out;
   }
   // 맞출 순서 = 기억한 순서(없으면 CRM 순서) → 계약자·피보험자가 다른 보험을 맨 왼쪽으로 (각 무리 안의 순서는 그대로)
@@ -1158,13 +1206,15 @@
           <div class="hr"></div>
           <button class="tg ${numsOn ? 'sel' : ''}" data-a="nums"><span>🔢 번호로 순서 바꾸기</span><s></s></button>
           <div class="row2"><span title="계약자와 피보험자가 다른 보험">👥 다른 피보험자</span>
-            <div class="seg sm"><button data-a="dv-all" class="${!hideDiff ? 'sel' : ''}">전부</button><button data-a="dv-hide" class="${hideDiff === 'hide' ? 'sel' : ''}">빼기</button><button data-a="dv-only" class="${hideDiff === 'only' ? 'sel' : ''}">만 보기</button></div></div>
+            <div class="seg sm" title="계약자/피보험자 칸이나 보험 이름에서 오른쪽 클릭하면 직접 분류를 바꿀 수 있어요"><button data-a="dv-all" class="${!hideDiff ? 'sel' : ''}">전부</button><button data-a="dv-hide" class="${hideDiff === 'hide' ? 'sel' : ''}">빼기</button><button data-a="dv-only" class="${hideDiff === 'only' ? 'sel' : ''}">만 보기</button></div></div>
+          ${hideDiff ? '<div class="tip">분류가 틀리면 계약자/피보험자 칸 <b>오른쪽 클릭</b></div>' : ''}
           <div class="hr"></div>
           <div class="r ur"><button class="chip" data-a="undo" ${undo.length ? '' : 'disabled'} title="Ctrl+Z">↶ 되돌리기</button><button class="chip" data-a="redo" ${redo.length ? '' : 'disabled'} title="Ctrl+Shift+Z">↷ 다시</button>
             <button class="more ${moreOpen ? 'sel' : ''}" data-a="more">${moreOpen ? '접기 ▴' : '더보기 ▾'}</button></div>
           ${moreOpen ? `<div class="mo">
             ${mode === 'hl' ? `<div class="row2"><span>형광펜 적용</span><div class="seg sm"><button data-a="s-one" class="${scope === 'one' ? 'sel' : ''}">이 고객</button><button data-a="s-all" class="${scope === 'all' ? 'sel' : ''}">모든 고객</button></div></div>` : ''}
             <button class="tg ${diffLeft ? 'sel' : ''}" data-a="diffleft"><span>다른 피보험자 보험 맨 왼쪽</span><s></s></button>
+            <button class="tg ${warnOn ? 'sel' : ''}" data-a="warn"><span>⚠ '30년'·'갱신' 경고 표시</span><s></s></button>
             <div class="r dz">${ordered ? '<button class="chip" data-a="order-reset">CRM 원래 순서</button>' : ''}<button class="chip" data-a="clr-hl">형광펜 지우기</button><button class="chip" data-a="clr-ed">글자 원래대로</button><button class="chip" data-a="clr-bd">뱃지 지우기</button><button class="chip" data-a="clr-all">전부 지우기</button>${rules.length ? `<button class="chip" data-a="clr-rules">모든 고객 형광펜 ${rules.length}개 지우기</button>` : ''}</div>
             <button class="pw" data-a="disable">⏻ 표시 기능 끄기</button>
           </div>` : ''}
@@ -1181,6 +1231,7 @@
     const a = e.currentTarget.dataset.a;
     if (a === 'toggle') { barOpen = !barOpen; renderBar(); return; }
     if (a === 'more') { moreOpen = !moreOpen; renderBar(); return; }
+    if (a === 'warn') { warnOn = !warnOn; try { chrome.storage.local.set({ anno_warn: warnOn }); } catch (x) {} applyAll(); renderBar(); return; }
     if (a === 'diffleft') { diffLeft = !diffLeft; try { chrome.storage.local.set({ anno_diff_left: diffLeft }); } catch (x) {} renderBar(); if (diffLeft) { autoFixes = 0; replayOrder(); } return; }
     if (a === 'dv-all' || a === 'dv-hide' || a === 'dv-only') {
       hideDiff = a === 'dv-hide' ? 'hide' : a === 'dv-only' ? 'only' : '';
@@ -1363,6 +1414,17 @@
         <div class="r">${BADGES.map(x => `<button class="bdg ${b.c === x.k ? 'sel' : ''}" data-p="c-${x.k}" style="background:${x.bg};color:${x.fg};box-shadow:inset 0 0 0 1px ${x.bd}">${x.t}</button>`).join('')}</div>
         <div class="r"><input class="in" maxlength="12" value="${String(b.t || '').replace(/"/g, '&quot;')}" placeholder="글자"><button class="ok" data-p="txt">바꾸기</button></div>
         <div class="r"><button class="del" data-p="del">🗑 삭제</button><button class="x" data-p="close">닫기</button></div>`;
+    } else if (ref.kind === 'diff') {
+      const ov = data.diffOv[ref.key];
+      const saved = data.diffOv[ref.key]; delete data.diffOv[ref.key];
+      const auto = diffKeys().has(ref.key); if (saved) data.diffOv[ref.key] = saved;
+      body = `<div class="h">👥 이 보험 분류 <small>자동 판단: ${auto ? '다른 피보험자' : '계약자·피보험자 같음'}</small></div>
+        <div class="col">
+          <button class="opt ${ov === 'same' ? 'sel' : ''}" data-p="ov-same">🙋 본인 보험으로 (계약자·피보험자 같은 쪽)</button>
+          <button class="opt ${ov === 'diff' ? 'sel' : ''}" data-p="ov-diff">👥 다른 피보험자로</button>
+          <button class="opt ${!ov ? 'sel' : ''}" data-p="ov-auto">↺ 자동 판단대로</button>
+        </div>
+        <div class="r"><button class="x" data-p="close" style="flex:1">닫기</button></div>`;
     } else {
       const h = ref.h;
       body = `<div class="h">🖍 형광펜 수정 ${h.src === 'rule' ? '<small>모든 고객 · 줄 전체</small>' : h.whole ? '<small>줄 전체</small>' : ''}</div>
@@ -1385,6 +1447,10 @@
       .ok{border-radius:9px;padding:7px 12px;font-weight:700;color:#fff;background:linear-gradient(135deg,#6366F1,#8B5CF6)}
       .del{flex:1;border-radius:9px;padding:8px;font-weight:700;color:#B42318;background:#FEF3F2;box-shadow:inset 0 0 0 1px #FDE1DE}
       .x{border-radius:9px;padding:8px 14px;font-weight:700;color:#4B5163;background:#F4F5F9}
+      .col{display:flex;flex-direction:column;gap:6px}
+      .opt{text-align:left;border-radius:10px;padding:9px 11px;font-weight:700;font-size:12.5px;color:#374151;background:#F7F8FB;box-shadow:inset 0 0 0 1px #ECEEF3}
+      .opt:hover{background:#EEF0FF;color:#4338CA}
+      .opt.sel{background:#EEF0FF;color:#4338CA;box-shadow:inset 0 0 0 1.5px #818CF8}
     </style><div class="p">${body}</div>`;
     const pp = popRoot.querySelector('.p');
     pp.addEventListener('pointerdown', ev => ev.stopPropagation());
@@ -1395,6 +1461,15 @@
     const ref = popRef; if (!ref) return;
     if (a === 'close') { closePop(); return; }
     snapshot();
+    if (ref.kind === 'diff') {
+      const v = a.slice(3);
+      if (v === 'auto') delete data.diffOv[ref.key]; else data.diffOv[ref.key] = v;
+      closePop();
+      await saveCustomer(); applyAll(); renderBar();
+      if (diffLeft) { autoFixes = 0; replayOrder(); }
+      toast(v === 'same' ? '🙋 이 보험을 본인 보험(계약자·피보험자 같은 쪽)으로 정했습니다' : v === 'diff' ? '👥 이 보험을 다른 피보험자로 정했습니다' : '↺ 자동 판단으로 돌렸습니다');
+      return;
+    }
     if (ref.kind === 'badge') {
       const b = data.badges[ref.idx]; if (!b) { closePop(); return; }
       if (a === 'del') { data.badges.splice(ref.idx, 1); closePop(); toast(`🏷 '${b.t}' 뱃지를 지웠습니다 (Ctrl+Z 로 되돌리기)`); }
@@ -1417,6 +1492,12 @@
     if (!enabled || !cid) return;
     const cell = ev.target && ev.target.closest && ev.target.closest('td,th');
     if (!cell || !cell.closest('table')) return;
+    const tr0 = cell.closest('tr'); const first0 = tr0 && Array.prototype.find.call(tr0.children, c => c.tagName === 'TH');
+    const rowName = first0 ? first0.textContent.replace(/\s+/g, '') : '';
+    if (/^(계약자\/피보험자|피보험자|계약자)$/.test(rowName) || cell.getAttribute('aria-roledescription') === 'sortable') {
+      const loc = locate(cell);
+      if (loc && loc.col && loc.col !== '*') { ev.preventDefault(); ev.stopPropagation(); openPop(ev.clientX, ev.clientY, { kind: 'diff', key: loc.col }); return; }
+    }
     const bd = Array.prototype.find.call(cell.querySelectorAll('[' + BD + ']'), el => { const r = el.getBoundingClientRect(); return ev.clientX >= r.left - 2 && ev.clientX <= r.right + 2 && ev.clientY >= r.top - 2 && ev.clientY <= r.bottom + 2; });
     if (bd) { ev.preventDefault(); ev.stopPropagation(); openPop(ev.clientX, ev.clientY, { kind: 'badge', idx: Number(bd.getAttribute(BD)) }); return; }
     const h = hlAt(cell);
@@ -1524,7 +1605,7 @@
   }, true));
   new MutationObserver(muts => {
     if (applying) return;
-    const ours = n => n.nodeType === 1 && (n.hasAttribute('data-tce-hl') || n.hasAttribute('data-tce-ui') || n.hasAttribute('data-tce-unit') || n.hasAttribute('data-tce-bd'));
+    const ours = n => n.nodeType === 1 && (n.hasAttribute('data-tce-hl') || n.hasAttribute('data-tce-ui') || n.hasAttribute('data-tce-unit') || n.hasAttribute('data-tce-bd') || n.hasAttribute('data-tce-warn'));
     if (muts.every(m => (m.target && m.target.closest && m.target.closest('[data-tce-ui],[data-tce-hl]')) ||
       (m.type === 'childList' && Array.prototype.every.call(m.addedNodes, ours) && Array.prototype.every.call(m.removedNodes, ours)))) return;
     scheduleApply();
