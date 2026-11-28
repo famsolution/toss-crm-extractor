@@ -229,6 +229,8 @@
       if (getComputedStyle(el).position === 'static') el.style.setProperty('position', 'relative');
     }
     const box = el.getBoundingClientRect(); const k = box.width ? el.offsetWidth / box.width : 1;
+    // 같은 줄 글자의 오른쪽 끝(칸 기준) — '경고'가 뒤따르는 글자를 가리지 않게
+    const lineEnd = (n0, q0) => { let end = 0; textNodes(el).forEach(t => { const r = document.createRange(); r.selectNodeContents(t); Array.prototype.forEach.call(r.getClientRects(), q => { if (q.width > 0 && Math.abs((q.top + q.bottom) / 2 - (q0.top + q0.bottom) / 2) < q0.height / 2) end = Math.max(end, (q.right - box.left) * k - el.clientLeft); }); }); return end; };
     textNodes(el).forEach(n => {
       const v = n.nodeValue; const RE = prem ? /\d{4}[-.\/]\d{1,2}[-.\/]\d{1,2}|\d[\d,]*(?:\s*원)?/g : WARN_RE; RE.lastIndex = 0; let m;
       while ((m = RE.exec(v))) {
@@ -241,9 +243,9 @@
         const o = document.createElement('div'); o.setAttribute(WARN, ''); o.setAttribute('aria-hidden', 'true'); o.className = 'tce-warn';
         o.style.cssText = `position:absolute;left:${(x - 1).toFixed(1)}px;top:${(y + h - 1).toFixed(1)}px;width:${(w + 2).toFixed(1)}px;height:3px;`
           + 'background:#EF2B2B;border-radius:2px;pointer-events:none;z-index:4;';
-        // '경고'는 밑줄 바로 아래, 깜빡이지 않음
+        // '경고'는 밑줄 오른쪽, 깜빡이지 않음
         const tag = document.createElement('div'); tag.setAttribute(WARN, ''); tag.setAttribute('aria-hidden', 'true'); tag.className = 'tce-warn-t';
-        tag.style.cssText = `position:absolute;left:${(x + w / 2).toFixed(1)}px;top:${(y + h + 3).toFixed(1)}px;transform:translateX(-50%);pointer-events:none;z-index:5;`;
+        tag.style.cssText = `position:absolute;left:${(Math.max(x + w, lineEnd(n, q)) + 4).toFixed(1)}px;top:${(y + h - 7).toFixed(1)}px;pointer-events:none;z-index:5;`;   // 밑줄 오른쪽 끝에
         el.appendChild(o); el.appendChild(tag);
       }
     });
