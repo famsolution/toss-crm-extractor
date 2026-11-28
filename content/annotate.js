@@ -528,7 +528,7 @@
               const t = c.textContent.replace(/비갱신/g, ''); WARN_RE.lastIndex = 0; let m, hit = false;
               while ((m = WARN_RE.exec(t))) if (warnHit(m, pay, noRenew)) { hit = true; break; }
               if (prem) hit = true;
-              if (hit || ci) { warnCells.set(c, { pay, ci, noRenew, prem }); if (root === document && keys[j]) { warnKeys.add(keys[j]); if (ci) ciKeys.add(keys[j]); } }
+              if (hit || ci) { warnCells.set(c, { pay, ci, noRenew, prem }); if (root === document && keys[j] && !c.hasAttribute(HIDE)) { warnKeys.add(keys[j]); if (ci) ciKeys.add(keys[j]); } }   // 숨긴 보험(빼기·만 보기)은 세지 않음
             });
           });
           pt.rows.forEach(({ p }) => {
