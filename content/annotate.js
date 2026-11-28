@@ -211,15 +211,27 @@
     { id: 'drv', on: true, name: '운전자·화재 보험료', conds: [{ f: 'name', op: 'has', v: '운전자, 화재' }, { f: 'prem', op: 'ge', v: '15000' }], show: 'line', at: ['prem'] },
     { id: 'new100', on: true, name: '고액 신규 계약', conds: [{ f: 'prem', op: 'ge', v: '100000' }, { f: 'age', op: 'le', v: '3' }], show: 'line', at: ['prem', 'age'] },
     { id: 'x3', on: true, name: '갱신 인상 안내', conds: [{ f: 'renew', op: 'has', v: '갱신형 보험' }, { f: 'name', op: 'not', v: '실손' }], show: 'badge', at: ['prem'], text: '최대 3배 인상 예정', color: 'warn', count: false },
+    { id: 'conv', on: true, name: '계약 전환 안내', conds: [{ f: 'name', op: 'has', v: '305, 315, 325, 335, 345, 355' }], show: 'badge', at: ['name'], text: '계약 전환 안내 확인 필요', color: 'warn', count: true },
     { id: 'yrs', on: true, name: '100세 기준 납입 연수', conds: [{ f: 'renew', op: 'has', v: '갱신형' }, { f: 'renew', op: 'not', v: '비갱신' }, { f: 'who', op: 'is', v: '본인' }], show: 'badge', at: ['payYears'], text: '{100-나이}년 납입', color: 'care', count: false, big: true }
   ];
   let wRules = JSON.parse(JSON.stringify(DEFAULT_WRULES)), wExcl = '자동차보험';
-  try { chrome.storage.local.get(['anno_wrules', 'anno_wexcl'], v => { if (v && Array.isArray(v.anno_wrules)) wRules = v.anno_wrules; if (v && typeof v.anno_wexcl === 'string') wExcl = v.anno_wexcl; scheduleApply(); }); } catch (e) {}
-  function saveWRules() { try { chrome.storage.local.set({ anno_wrules: wRules, anno_wexcl: wExcl }); } catch (e) {} }
+  try { chrome.storage.local.get(['anno_wrules', 'anno_wexcl', 'anno_wdefs'], v => {
+    if (v && Array.isArray(v.anno_wrules)) {
+      wRules = v.anno_wrules;
+      // 업데이트로 새로 생긴 기본 조건은 한 번만 더해 줌 (지운 기본 조건은 되살리지 않음)
+      const seen = Array.isArray(v.anno_wdefs) ? v.anno_wdefs : wRules.map(r => r.id);
+      const add = DEFAULT_WRULES.filter(d => !seen.includes(d.id) && !wRules.some(r => r.id === d.id));
+      if (add.length) { wRules = wRules.concat(JSON.parse(JSON.stringify(add))); saveWRules(); }
+    }
+    if (v && typeof v.anno_wexcl === 'string') wExcl = v.anno_wexcl;
+    scheduleApply();
+  }); } catch (e) {}
+  function saveWRules() { try { chrome.storage.local.set({ anno_wrules: wRules, anno_wexcl: wExcl, anno_wdefs: DEFAULT_WRULES.map(d => d.id) }); } catch (e) {} }
   const wWords = v => String(v || '').split(/[,，、]/).map(x => x.trim()).filter(Boolean);
   const nsp = x => String(x || '').replace(/\s+/g, '');
   function wHas(text, word) {
     if (/^[A-Za-z]+$/.test(word)) return new RegExp('(^|[^A-Za-z])' + word + '([^A-Za-z]|$)').test(text);
+    if (/^\d+$/.test(word)) return new RegExp('(^|\\D)' + word + '(\\D|$)').test(text);   // 숫자는 다른 숫자에 붙은 건 안 셈 (3055 ≠ 305)
     return nsp(text).includes(nsp(word));
   }
   const reEsc = w => nsp(w).split('').map(ch => ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s*');
