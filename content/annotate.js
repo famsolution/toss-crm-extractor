@@ -430,14 +430,14 @@
       if (getComputedStyle(cell).position === 'static') cell.style.setProperty('position', 'relative');
     }
     const st = badgeStyle(b.c);
-    const h = idx === 'auto' ? Math.max(16, Math.min(20, cell.clientHeight - 6)) : Math.max(16, Math.min(30, cell.clientHeight - 6));     // 🧲 줄 높이에 맞춤 (자동 뱃지는 작게)
+    const h = b.big ? Math.max(22, Math.min(28, cell.clientHeight - 4)) : idx === 'auto' ? Math.max(16, Math.min(20, cell.clientHeight - 6)) : Math.max(16, Math.min(30, cell.clientHeight - 6));     // 🧲 줄 높이에 맞춤 (자동 뱃지는 작게)
     const auto = idx === 'auto';   // 자동 뱃지(최대 3배 인상 등) — 누르거나 옮길 수 없음
     const el = document.createElement('div');
     el.setAttribute(BD, String(idx)); el.setAttribute('aria-hidden', 'true');
     el.setAttribute('data-t', b.t || st.t);
     el.style.cssText = `position:absolute;z-index:3;top:50%;transform:translateY(-50%);height:${h}px;left:0;box-sizing:border-box;`
       + `display:flex;align-items:center;padding:0 ${Math.round(h * 0.38)}px;border-radius:${Math.round(h * 0.32)}px;`
-      + `background:${st.bg};color:${st.fg};box-shadow:inset 0 0 0 1px ${st.bd};font:700 ${Math.max(11, Math.round(h * 0.5))}px/1 "Pretendard","Toss Product Sans",-apple-system,"Malgun Gothic",sans-serif;`
+      + `background:${st.bg};color:${st.fg};box-shadow:inset 0 0 0 1px ${st.bd};font:${b.big ? 800 : 700} ${Math.max(11, Math.round(h * (b.big ? 0.58 : 0.5)))}px/1 "Pretendard","Toss Product Sans",-apple-system,"Malgun Gothic",sans-serif;`
       + `white-space:nowrap;letter-spacing:-.2px;pointer-events:${mode === 'badge' && !auto ? 'auto' : 'none'};cursor:${mode === 'badge' && !auto ? 'grab' : 'default'};user-select:none;`;
     cell.appendChild(el);
     // 🧲 가로도 자석 — 글자 바로 뒤('a') 또는 칸 오른쪽 끝('r')에 붙는다. 같은 칸 여러 개면 나란히.
@@ -527,7 +527,7 @@
           if (warnOn && renewRow && payRow && ageM && +ageM[1] < 100) payRow.p.prod.forEach((pc, j) => {
             const rt = ((renewRow.p.prod[j] || {}).textContent || '').replace(/\s+/g, '');
             const wo = data.warnOff || {};
-            if (/갱신형(보험|특약)/.test(rt) && !carIns[j] && !(keys[j] && wo[keys[j] + '|*'])) badgeQ.push([pc, { c: 'care', t: `${100 - +ageM[1]}년 납입`, pos: 'a' }, 'auto']);
+            if (/갱신형(보험|특약)/.test(rt) && !carIns[j] && !(keys[j] && wo[keys[j] + '|*'])) badgeQ.push([pc, { c: 'care', t: `${100 - +ageM[1]}년 납입`, pos: 'a', big: true }, 'auto']);
           });
           if (warnOn && renewRow && premRow) premRow.p.prod.forEach((pc, j) => {
             const rt = ((renewRow.p.prod[j] || {}).textContent || '').replace(/\s+/g, '');
