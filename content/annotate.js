@@ -513,7 +513,7 @@
           if (warnOn && renewRow && premRow) premRow.p.prod.forEach((pc, j) => {
             const rt = ((renewRow.p.prod[j] || {}).textContent || '').replace(/\s+/g, '');
             const wo = data.warnOff || {};
-            if (/갱신형보험/.test(rt) && !silson[j] && !(keys[j] && wo[keys[j] + '|*'])) badgeQ.push([pc, { c: 'warn', t: '최대 3배 인상', pos: 'a' }, 'auto']);
+            if (/갱신형보험/.test(rt) && !silson[j] && !(keys[j] && wo[keys[j] + '|*'])) badgeQ.push([pc, { c: 'warn', t: '최대 3배 인상 예정', pos: 'a' }, 'auto']);
           });
           if (warnOn && pt.rows.some(x => /^(증권번호|갱신\s*유무)$/.test(x.p.label.trim()))) pt.rows.forEach(({ p }) => {
             const pay = /납입\s*기간/.test(p.label);
