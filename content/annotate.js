@@ -1059,7 +1059,7 @@
   }
   function numPos(r, visTop) {
     // ① 칸 위에 자리가 있으면 칸 바로 위 가운데
-    if (r.top - 42 >= visTop + 6) return { top: r.top - 42, left: r.left + r.width / 2 };   // ('경고' 꼬리표는 번호표 위로 살짝 나옴)
+    if (r.top - 42 >= visTop + 30) return { top: r.top - 42, left: r.left + r.width / 2 };   // ('경고' 꼬리표는 번호표 위로 살짝 나옴)
     // ② 머리칸이 아직 보이는데 위에 자리가 없으면 칸 왼쪽 위 구석 — 가운데를 가리면 CRM 에서 끌어 옮기기가 막힌다
     if (r.bottom > visTop + 42) return { top: Math.max(visTop + 2, r.top + 2), left: r.left + 52 };
     // ③ 머리칸이 위로 지나갔으면 보이는 영역 맨 위에 떠서 따라온다
@@ -1109,7 +1109,7 @@
       .n:hover{background:rgba(255,255,255,.16)}
       .ar{width:26px;font-size:15px!important;opacity:.85;background:rgba(0,0,0,.12)!important}
       .ar:first-child{border-radius:12px 0 0 12px!important}.ar:last-child{border-radius:0 12px 12px 0!important}
-      .g .wt{position:absolute;font-style:normal;left:50%;top:-19px;transform:translateX(-50%);pointer-events:none;font:900 13px/1 -apple-system,"Pretendard","Malgun Gothic",sans-serif;color:#E11D2E;white-space:nowrap;letter-spacing:-.2px;text-shadow:0 0 2px #fff,0 0 3px #fff,0 0 4px #fff}
+      .g .wt{position:absolute;font-style:normal;left:50%;top:-27px;transform:translateX(-50%);pointer-events:none;font:900 20px/1 -apple-system,"Pretendard","Malgun Gothic",sans-serif;color:#E11D2E;white-space:nowrap;letter-spacing:-.2px;text-shadow:0 0 2px #fff,0 0 3px #fff,0 0 4px #fff}
       .ar:hover{opacity:1;background:rgba(0,0,0,.25)!important}
       .ar:disabled{opacity:.25;cursor:default;background:rgba(0,0,0,.12)!important}
       .g.busy button{cursor:wait}
