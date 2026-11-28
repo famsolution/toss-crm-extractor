@@ -523,6 +523,7 @@
       drawAll();
       badgeQ.forEach(([c, b, bi]) => drawBadge(c, b, bi));
     } finally { setTimeout(() => { applying = false; }, 0); }
+    if (barOpen && warnKeys.size !== lastWarnN) { lastWarnN = warnKeys.size; setTimeout(renderBar, 0); }
     if (painted.size && document.querySelector('[role="dialog"]')) { setTimeout(scheduleRedraw, 400); setTimeout(scheduleRedraw, 1200); }
   }
 
@@ -1176,6 +1177,25 @@
       inp.addEventListener('blur', () => { if (numEdit >= 0) done(true); });
     }
   }
+  // ⚠ 경고가 있는 보험만 왼쪽으로 모으기 (신입용 한 번 누르기) — 경고 보험끼리·나머지끼리 원래 순서는 그대로
+  async function warnLeft() {
+    const cur = currentOrder();
+    if (!cur.length) { toast('⚠ 표가 아직 다 그려지지 않았습니다 — 잠시 뒤 다시 눌러 주세요'); return; }
+    const w = cur.filter(k => warnKeys.has(k));
+    if (!w.length) { toast('이 고객은 경고가 붙은 보험이 없습니다'); return; }
+    const target = w.concat(cur.filter(k => !warnKeys.has(k)));
+    if (target.join(',') === cur.join(',')) { toast(`⚠ 경고 보험 ${w.length}개가 이미 왼쪽에 모여 있습니다`); return; }
+    numBusy = true; replaying = true; numRoot && (numRoot.__sig = ''); drawNums();
+    let ok = false;
+    try {
+      ok = await fastOrder(target);
+      if (!ok) { for (let i = 0; i < target.length; i++) await moveKeyTo(target[i], i); ok = currentOrder().join(',') === target.join(','); }
+    } finally { replaying = false; numBusy = false; }
+    const now = currentOrder(); lastOrderSig = now.join(',');
+    if (ok) { snapshot(); data.order = now; await saveCustomer(); toast(`⚠ 경고 보험 ${w.length}개를 왼쪽으로 모았습니다 (Ctrl+Z 로 되돌리기)`); }
+    else toast('⚠ 순서를 다 맞추지 못했습니다 — 다시 한 번 눌러 주세요');
+    numRoot && (numRoot.__sig = ''); drawNums(); renderBar();
+  }
   async function moveByNumber(from, to) {
     const cur = currentOrder();
     if (!cur.length) { toast('⚠ 표가 아직 다 그려지지 않았거나 보험을 구분할 수 없어 옮기지 못했습니다 — 잠시 뒤 다시 해 주세요'); return; }
@@ -1201,7 +1221,7 @@
   window.addEventListener('scroll', () => drawNums(), true);
   window.addEventListener('resize', () => drawNums());
 
-  let moreOpen = false;
+  let moreOpen = false, lastWarnN = -1;
   function renderBar() {
     if (!onCover()) { if (barHost) barHost.remove(); barHost = null; return; }
     ensureBar();
@@ -1248,6 +1268,10 @@
       .hint{font-size:12px;color:#4B5163;line-height:1.6;background:linear-gradient(180deg,#F7F7FF,#F3F4FB);border-radius:12px;padding:9px 11px;box-shadow:inset 0 0 0 1px #E8E9F7}
       .hr{height:1px;background:#EEF0F4;margin:0 -2px}
       .tools{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+      .wl{width:100%;border:0;border-radius:12px;padding:10px 12px;font-weight:800;font-size:13px;color:#fff;background:linear-gradient(135deg,#F43F5E,#E11D2E);box-shadow:0 6px 16px rgba(225,29,46,.3);text-align:left}
+      .wl b{float:right;background:rgba(255,255,255,.25);border-radius:99px;padding:0 8px;font-size:12px}
+      .wl:hover{filter:brightness(1.05)}
+      .wl:disabled{background:#F4F5F9;color:#9CA3AF;box-shadow:inset 0 0 0 1px #E6E8EF;cursor:default}
       .bds{gap:6px}
       .bdg{border:0;border-radius:9px;padding:6px 11px;font-weight:800;font-size:12.5px;transition:transform .1s}
       .bdg:hover{transform:translateY(-1px)}
@@ -1296,6 +1320,7 @@
           ${!mode ? `<div class="tip">표를 눌러도 아무것도 바뀌지 않아요</div>` : ''}
           <div class="hr"></div>
           <button class="tg ${numsOn ? 'sel' : ''}" data-a="nums"><span>🔢 번호로 순서 바꾸기</span><s></s></button>
+          <button class="wl" data-a="warnleft" ${warnKeys.size ? '' : 'disabled'}>⚠ 경고 보험 왼쪽으로 모으기${warnKeys.size ? ` <b>${warnKeys.size}개</b>` : ''}</button>
           <div class="row2"><span title="계약자와 피보험자가 다른 보험">👥 다른 피보험자</span>
             <div class="seg sm" title="계약자/피보험자 칸이나 보험 이름에서 오른쪽 클릭하면 직접 분류를 바꿀 수 있어요"><button data-a="dv-all" class="${!hideDiff ? 'sel' : ''}">전부</button><button data-a="dv-hide" class="${hideDiff === 'hide' ? 'sel' : ''}">빼기</button><button data-a="dv-only" class="${hideDiff === 'only' ? 'sel' : ''}">만 보기</button></div></div>
           ${hideDiff ? '<div class="tip">분류가 틀리면 계약자/피보험자 칸 <b>오른쪽 클릭</b></div>' : ''}
@@ -1322,6 +1347,7 @@
     const a = e.currentTarget.dataset.a;
     if (a === 'toggle') { barOpen = !barOpen; renderBar(); return; }
     if (a === 'more') { moreOpen = !moreOpen; renderBar(); return; }
+    if (a === 'warnleft') { warnLeft(); return; }
     if (a === 'warn') { warnOn = !warnOn; try { chrome.storage.local.set({ anno_warn: warnOn }); } catch (x) {} applyAll(); renderBar(); return; }
     if (a === 'diffleft') { diffLeft = !diffLeft; try { chrome.storage.local.set({ anno_diff_left: diffLeft }); } catch (x) {} renderBar(); if (diffLeft) { autoFixes = 0; replayOrder(); } return; }
     if (a === 'dv-all' || a === 'dv-hide' || a === 'dv-only') {
