@@ -193,6 +193,7 @@
   const WARN_RE = /(\d+)\s*년|갱신형?/g;
   const warnCells = new Map();   // 칸 → 납입기간 줄인가
   let warnKeys = new Set();       // 경고가 하나라도 있는 보험(번호표에 '경고')
+  let ciKeys = new Set();         // CI 특약이 있는 보험(번호표에 'CI')
   const warnHit = (m, pay, noRenew) => m[1] ? (pay && +m[1] > 20) : !noRenew;   // 실손 상품의 '갱신'은 경고 안 함
   let warnOn = true;
   try { chrome.storage.local.get(['anno_warn'], v => { warnOn = !(v && v.anno_warn === false); scheduleApply(); }); } catch (e) {}
@@ -207,7 +208,7 @@
       // 카드 머리의 상품명 — 표 밖의 글자 중 위쪽 표 '보험명' 과 같은 것
       let card = t; while (card.parentElement && card.parentElement !== document.body && card.parentElement.querySelectorAll('table').length === 1) card = card.parentElement;
       const w = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
-      for (let x = w.nextNode(); x; x = w.nextNode()) { if (x.parentElement && x.parentElement.closest('table')) continue; const v = x.nodeValue.trim(); if (v.length > 4) ciNames.add(v); }
+      for (let x = w.nextNode(); x; x = w.nextNode()) { if (x.parentElement && x.parentElement.closest('table')) continue; const v = x.nodeValue.trim(); if (v.length >= 2) ciNames.add(v); }
     });
   }
   function drawCI(el) {
@@ -250,7 +251,7 @@
   }
   function drawAll() { painted.forEach((color, el) => { if (el.isConnected) drawCell(el, color); }); warnCells.forEach((pay, el) => { if (el.isConnected) drawWarn(el, pay); }); }
   function unWarnAll() {
-    warnCells.clear(); warnKeys = new Set();
+    warnCells.clear(); warnKeys = new Set(); ciKeys = new Set();
     document.querySelectorAll('[' + WARN + ']').forEach(e => e.remove());
     document.querySelectorAll('[data-tce-wnc]').forEach(c => {
       const v = c.getAttribute('data-tce-wnc');
@@ -490,7 +491,7 @@
               const noRenew = !!silson[j];
               const t = c.textContent.replace(/비갱신/g, ''); WARN_RE.lastIndex = 0; let m, hit = false;
               while ((m = WARN_RE.exec(t))) if (warnHit(m, pay, noRenew)) { hit = true; break; }
-              if (hit || ci) { warnCells.set(c, { pay, ci, noRenew }); if (root === document && keys[j]) warnKeys.add(keys[j]); }
+              if (hit || ci) { warnCells.set(c, { pay, ci, noRenew }); if (root === document && keys[j]) { warnKeys.add(keys[j]); if (ci) ciKeys.add(keys[j]); } }
             });
           });
           pt.rows.forEach(({ p }) => {
@@ -1096,7 +1097,7 @@
     try { numRoot.__tables = mainScan().parsed.map(pt => pt.t); } catch (e) { numRoot.__tables = []; }
     // 번호표를 새로 만드는 건 칸 수·고치는 중·옮기는 중이 바뀔 때만 (스크롤 중 다시 만들면 입력칸이 사라짐)
     let ord = []; try { ord = currentOrder(); } catch (e) {}
-    const wk = hs.map((h, i) => warnKeys.has(ord[i]) ? 1 : 0);
+    const wk = hs.map((h, i) => !warnKeys.has(ord[i]) ? 0 : ciKeys.has(ord[i]) ? 2 : 1);
     const sig = hs.length + '#' + numEdit + '#' + (numBusy ? 1 : 0) + '#' + wk.join('');
     if (numRoot.__sig === sig) { placeNums(); return; }
     numRoot.__sig = sig;
@@ -1110,6 +1111,7 @@
       .ar{width:26px;font-size:15px!important;opacity:.85;background:rgba(0,0,0,.12)!important}
       .ar:first-child{border-radius:12px 0 0 12px!important}.ar:last-child{border-radius:0 12px 12px 0!important}
       .g .wt{position:absolute;font-style:normal;left:50%;top:-27px;transform:translateX(-50%);pointer-events:none;font:900 20px/1 -apple-system,"Pretendard","Malgun Gothic",sans-serif;color:#E11D2E;white-space:nowrap;letter-spacing:-.2px;text-shadow:0 0 2px #fff,0 0 3px #fff,0 0 4px #fff}
+      .g .wt b{font-weight:900;margin-left:5px}
       .ar:hover{opacity:1;background:rgba(0,0,0,.25)!important}
       .ar:disabled{opacity:.25;cursor:default;background:rgba(0,0,0,.12)!important}
       .g.busy button{cursor:wait}
@@ -1125,7 +1127,7 @@
           ? `<span class="ed" data-k="${i}" contenteditable="true" spellcheck="false" title="옮길 번호를 쓰고 Enter (Esc 취소)">${i + 1}</span>`
           : `<button class="n" data-k="${i}" ${dis} title="눌러서 번호를 바꾸면 그 자리로 옮깁니다">${i + 1}</button>`)
         + `<button class="ar" data-mv="${i}:1" ${last || numBusy ? 'disabled' : ''} title="오른쪽으로 한 칸">▶</button>`
-        + (wk[i] ? '<i class="wt">⚠ 경고</i>' : '') + '</div>';
+        + (wk[i] ? `<i class="wt">⚠ 경고${wk[i] === 2 ? '<b>· CI</b>' : ''}</i>` : '') + '</div>';
     }).join('');
     placeNums();
     numRoot.querySelectorAll('[data-mv]').forEach(b => b.addEventListener('click', ev => {
