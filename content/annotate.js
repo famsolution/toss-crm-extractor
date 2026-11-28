@@ -1057,9 +1057,9 @@
   }
   function numPos(r, visTop) {
     // ① 칸 위에 자리가 있으면 칸 바로 위 가운데
-    if (r.top - 32 >= visTop + 6) return { top: r.top - 32, left: r.left + r.width / 2 };
+    if (r.top - 42 >= visTop + 6) return { top: r.top - 42, left: r.left + r.width / 2 };
     // ② 머리칸이 아직 보이는데 위에 자리가 없으면 칸 왼쪽 위 구석 — 가운데를 가리면 CRM 에서 끌어 옮기기가 막힌다
-    if (r.bottom > visTop + 34) return { top: Math.max(visTop + 2, r.top + 2), left: r.left + 18 };
+    if (r.bottom > visTop + 42) return { top: Math.max(visTop + 2, r.top + 2), left: r.left + 52 };
     // ③ 머리칸이 위로 지나갔으면 보이는 영역 맨 위에 떠서 따라온다
     return { top: visTop + 6, left: r.left + r.width / 2 };
   }
@@ -1097,20 +1097,40 @@
     if (numRoot.__sig === sig) { placeNums(); return; }
     numRoot.__sig = sig;
     numRoot.innerHTML = `<style>
-      .b{position:fixed;pointer-events:auto;min-width:30px;height:30px;padding:0 8px;box-sizing:border-box;border-radius:99px;border:0;
-        background:#4F46E5;color:#fff;font:800 16px/30px -apple-system,"Malgun Gothic",sans-serif;text-align:center;cursor:pointer;
-        box-shadow:0 2px 6px rgba(79,70,229,.35);transform:translateX(-50%);user-select:none}
-      .b:hover{background:#4338CA}
-      .b.busy{background:#94A3B8;cursor:wait}
-      .b.ed{background:#fff;color:#4F46E5;box-shadow:0 0 0 3px #4F46E5,0 4px 12px rgba(15,23,42,.2);cursor:text;outline:none;min-width:40px}
-    </style>` + hs.map((h, i) => i === numEdit
-      ? `<span class="b ed" data-i="${i}" contenteditable="true" spellcheck="false" title="옮길 번호를 쓰고 Enter (Esc 취소)">${i + 1}</span>`
-      : `<button class="b${numBusy ? ' busy' : ''}" data-i="${i}" title="번호를 눌러 바꾸면 그 자리로 옮깁니다">${i + 1}</button>`).join('');
+      .g{position:fixed;pointer-events:auto;display:flex;align-items:stretch;height:38px;transform:translateX(-50%);border-radius:12px;
+        background:#4F46E5;box-shadow:0 3px 10px rgba(79,70,229,.4),0 0 0 2px #fff;overflow:hidden;user-select:none;font:800 20px/38px -apple-system,"Pretendard","Malgun Gothic",sans-serif}
+      .g.busy{background:#94A3B8;box-shadow:0 0 0 2px #fff}
+      .g button,.g span{border:0;background:transparent;color:#fff;font:inherit;padding:0;margin:0;cursor:pointer}
+      .n{min-width:40px;padding:0 8px!important;text-align:center}
+      .n:hover{background:rgba(255,255,255,.16)}
+      .ar{width:26px;font-size:15px!important;opacity:.85;background:rgba(0,0,0,.12)!important}
+      .ar:hover{opacity:1;background:rgba(0,0,0,.25)!important}
+      .ar:disabled{opacity:.25;cursor:default;background:rgba(0,0,0,.12)!important}
+      .g.busy button{cursor:wait}
+      .ed{min-width:48px;padding:0 8px!important;text-align:center;background:#fff!important;color:#4F46E5!important;cursor:text!important;outline:none;caret-color:#4F46E5}
+      .g.on{box-shadow:0 0 0 3px #4F46E5,0 6px 16px rgba(15,23,42,.25);background:#fff}
+      .g.on .ar{color:#4F46E5;background:#EEF0FF!important}
+      .ed::selection{background:#C7D2FE;color:#3730A3}
+    </style>` + hs.map((h, i) => {
+      const first = i === 0, last = i === hs.length - 1, dis = numBusy ? 'disabled' : '';
+      return `<div class="g${numBusy ? ' busy' : ''}${i === numEdit ? ' on' : ''}" data-i="${i}">`
+        + `<button class="ar" data-mv="${i}:-1" ${first || numBusy ? 'disabled' : ''} title="왼쪽으로 한 칸">◀</button>`
+        + (i === numEdit
+          ? `<span class="ed" data-k="${i}" contenteditable="true" spellcheck="false" title="옮길 번호를 쓰고 Enter (Esc 취소)">${i + 1}</span>`
+          : `<button class="n" data-k="${i}" ${dis} title="눌러서 번호를 바꾸면 그 자리로 옮깁니다">${i + 1}</button>`)
+        + `<button class="ar" data-mv="${i}:1" ${last || numBusy ? 'disabled' : ''} title="오른쪽으로 한 칸">▶</button></div>`;
+    }).join('');
     placeNums();
-    numRoot.querySelectorAll('button.b').forEach(b => b.addEventListener('click', ev => {
+    numRoot.querySelectorAll('[data-mv]').forEach(b => b.addEventListener('click', ev => {
       ev.preventDefault(); ev.stopPropagation();
       if (numBusy) return;
-      numEdit = Number(b.dataset.i); numRoot.__sig = ''; drawNums();
+      const [i, d] = b.dataset.mv.split(':').map(Number);
+      moveByNumber(i, i + d);
+    }));
+    numRoot.querySelectorAll('button.n').forEach(b => b.addEventListener('click', ev => {
+      ev.preventDefault(); ev.stopPropagation();
+      if (numBusy) return;
+      numEdit = Number(b.dataset.k); numRoot.__sig = ''; drawNums();
       const ed = numRoot.querySelector('.ed');
       if (ed) { ed.focus(); try { const rg = document.createRange(); rg.selectNodeContents(ed); const sel = numRoot.getSelection ? numRoot.getSelection() : window.getSelection(); sel.removeAllRanges(); sel.addRange(rg); } catch (e) {} }
     }));
@@ -1119,11 +1139,21 @@
       const n = hs.length;
       inp.addEventListener('input', () => { const v = inp.textContent.replace(/\D/g, '').slice(0, 2); if (v !== inp.textContent) { inp.textContent = v; } });
       const done = go => {
-        const from = Number(inp.dataset.i), to = Math.max(1, Math.min(n, parseInt(inp.textContent, 10) || from + 1)) - 1;
+        const from = Number(inp.dataset.k), to = Math.max(1, Math.min(n, parseInt(inp.textContent, 10) || from + 1)) - 1;
         numEdit = -1; numRoot.__sig = ''; drawNums();
         if (go && to !== from) moveByNumber(from, to);
       };
-      inp.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Enter') { ev.preventDefault(); done(true); } else if (ev.key === 'Escape') done(false); });
+      inp.addEventListener('keydown', ev => {
+        ev.stopPropagation();
+        if (ev.key === 'Enter') { ev.preventDefault(); done(true); }
+        else if (ev.key === 'Escape') done(false);
+        else if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') {   // ↑↓ 로 숫자 올리고 내리기
+          ev.preventDefault();
+          const v = Math.max(1, Math.min(n, (parseInt(inp.textContent, 10) || 1) + (ev.key === 'ArrowUp' ? 1 : -1)));
+          inp.textContent = String(v);
+          try { const rg = document.createRange(); rg.selectNodeContents(inp); const sel = numRoot.getSelection ? numRoot.getSelection() : window.getSelection(); sel.removeAllRanges(); sel.addRange(rg); } catch (e) {}
+        }
+      });
       inp.addEventListener('blur', () => { if (numEdit >= 0) done(true); });
     }
   }
