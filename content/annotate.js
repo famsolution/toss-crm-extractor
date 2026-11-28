@@ -550,7 +550,7 @@
       drawAll();
       badgeQ.forEach(([c, b, bi]) => drawBadge(c, b, bi));
     } finally { setTimeout(() => { applying = false; }, 0); }
-    if (warnKeys.size !== lastWarnN) { lastWarnN = warnKeys.size; setTimeout(renderBar, 0); }
+    setTimeout(syncWarnCount, 0);
     if (painted.size && document.querySelector('[role="dialog"]')) { setTimeout(scheduleRedraw, 400); setTimeout(scheduleRedraw, 1200); }
   }
 
@@ -1137,7 +1137,7 @@
     let ord = []; try { ord = currentOrder(); } catch (e) {}
     const wk = hs.map((h, i) => !warnKeys.has(ord[i]) ? 0 : ciKeys.has(ord[i]) ? 2 : 1);
     // 숨긴 보험(빼기·만 보기)은 번호에서 빼고, 보이는 보험만 1,2,3… 차례로 번호를 매긴다
-    const visIdx = []; const ordOf = hs.map((h, i) => { if (h.hasAttribute(HIDE)) return -1; visIdx.push(i); return visIdx.length - 1; });
+    const visIdx = []; const ordOf = hs.map((h, i) => { if (!shownCell(h)) return -1; visIdx.push(i); return visIdx.length - 1; });
     const sig = hs.length + '#' + numEdit + '#' + (numBusy ? 1 : 0) + '#' + wk.join('') + '#' + ordOf.join(',');
     if (numRoot.__sig === sig) { placeNums(); return; }
     numRoot.__sig = sig;
@@ -1210,12 +1210,21 @@
     }
   }
   // ⚠ 경고가 있는 보험만 왼쪽으로 모으기 (신입용 한 번 누르기) — 경고 보험끼리·나머지끼리 원래 순서는 그대로
+  // 지금 화면에 실제로 보이는 보험인가 — 우리가 숨긴 것(빼기·만 보기)과 CRM 필터·페이지가 접어 둔 것(폭 0) 제외
+  function shownCell(h) { return !!h && h.isConnected && !h.hasAttribute(HIDE) && h.getBoundingClientRect().width >= 4; }
+  function visibleWarnKeys() {
+    let ord = []; try { ord = currentOrder(); } catch (e) {}
+    const hs = headerCells(); const out = new Set();
+    hs.forEach((h, i) => { if (ord[i] && warnKeys.has(ord[i]) && shownCell(h)) out.add(ord[i]); });
+    return out;
+  }
   async function warnLeft() {
     const cur = currentOrder();
     if (!cur.length) { toast('⚠ 표가 아직 다 그려지지 않았습니다 — 잠시 뒤 다시 눌러 주세요'); return; }
-    const w = cur.filter(k => warnKeys.has(k));
+    const vw = visibleWarnKeys();
+    const w = cur.filter(k => vw.has(k));
     if (!w.length) { toast('이 고객은 경고가 붙은 보험이 없습니다'); return; }
-    const target = w.concat(cur.filter(k => !warnKeys.has(k)));
+    const target = w.concat(cur.filter(k => !vw.has(k)));
     if (target.join(',') === cur.join(',')) { toast(`⚠ 경고 보험 ${w.length}개가 이미 왼쪽에 모여 있습니다`); return; }
     numBusy = true; replaying = true; numRoot && (numRoot.__sig = ''); drawNums();
     let ok = false;
@@ -1244,17 +1253,20 @@
       snapshot();
       data.order = now;
       await saveCustomer();
-      const vo = i => headerCells().slice(0, i + 1).filter(h => !h.hasAttribute(HIDE)).length;   // 보이는 번호
+      const vo = i => headerCells().slice(0, i + 1).filter(shownCell).length;   // 보이는 번호
       toast(`🔢 ${vo(from)}번 보험을 ${vo(to)}번 자리로 옮기고 기억했습니다`);
       renderBar();
     } else toast('⚠ 이 자리로 옮기지 못했습니다 — CRM에서 직접 끌어 옮겨 주세요');
     numRoot && (numRoot.__sig = ''); drawNums();
   }
+  // 경고 버튼 숫자 = 지금 보이는 경고 상품 수 (CRM 필터·페이지를 바꿔도 따라감)
+  function syncWarnCount() { let n = 0; try { n = visibleWarnKeys().size; } catch (e) {} if (n !== warnShownN || lastWarnN < 0) { warnShownN = n; lastWarnN = n; renderBar(); } }
+  setInterval(syncWarnCount, 500);
   setInterval(drawNums, 300);
   window.addEventListener('scroll', () => drawNums(), true);
   window.addEventListener('resize', () => drawNums());
 
-  let moreOpen = false, lastWarnN = -1;
+  let moreOpen = false, lastWarnN = -1, warnShownN = 0;
   function renderBar() {
     if (!onCover()) { if (barHost) barHost.remove(); barHost = null; return; }
     ensureBar();
@@ -1338,7 +1350,7 @@
       .t{font-size:12.5px;font-weight:600;background:rgba(31,35,48,.94);backdrop-filter:blur(8px);color:#fff;border-radius:12px;padding:8px 13px;opacity:0;transform:translateY(-4px);transition:opacity .25s,transform .25s;max-width:320px;box-shadow:0 10px 28px rgba(17,24,39,.3);pointer-events:none}
     </style>
       <div class="w">
-        <div class="top">${enabled ? `<button class="wb" data-a="warnleft" ${warnKeys.size ? '' : 'disabled'} title="경고가 붙은 상품 ${warnKeys.size}개 — 누르면 표 왼쪽으로 모읍니다 (Ctrl+Z 로 되돌리기)">⚠ 경고 상품 <b>${warnKeys.size}개</b></button>` : ''}
+        <div class="top">${enabled ? `<button class="wb" data-a="warnleft" ${warnShownN ? '' : 'disabled'} title="화면에 보이는 경고 상품 ${warnShownN}개 — 누르면 표 왼쪽으로 모읍니다 (Ctrl+Z 로 되돌리기)">⚠ 경고 상품 <b>${warnShownN}개</b></button>` : ''}
         <button class="fab ${mode ? 'on' : ''} ${!enabled ? 'off' : ''}" data-a="toggle"><i>${fabIcon}</i>${fabLabel}</button></div>
         ${barOpen ? `<div class="p">
           ${enabled ? `
