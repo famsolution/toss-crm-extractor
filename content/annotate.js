@@ -192,7 +192,7 @@
   const WARN = 'data-tce-warn';
   const WARN_RE = /(\d+)\s*년|갱신형?/g;
   const warnCells = new Map();   // 칸 → 납입기간 줄인가
-  const warnHit = (m, pay) => m[1] ? (pay && +m[1] > 20) : true;
+  const warnHit = (m, pay, noRenew) => m[1] ? (pay && +m[1] > 20) : !noRenew;   // 실손 상품의 '갱신'은 경고 안 함
   let warnOn = true;
   try { chrome.storage.local.get(['anno_warn'], v => { warnOn = !(v && v.anno_warn === false); scheduleApply(); }); } catch (e) {}
   // CI 특약 — 아래 '상품별 보장목록'의 표(보장·특약 어느 쪽이든 보이는 것)에 'CI' 낱말이 있으면 그 상품 이름을 기억
@@ -219,7 +219,7 @@
     el.appendChild(tag);
   }
   function drawWarn(el, pay) {
-    const info = pay || {}; pay = !!info.pay;
+    const info = pay || {}; pay = !!info.pay; const noRenew = !!info.noRenew;
     Array.prototype.filter.call(el.children, c => c.hasAttribute(WARN)).forEach(c => c.remove());
     if (getComputedStyle(el).display === 'none') return;
     if (!el.hasAttribute('data-tce-wnc')) {
@@ -230,7 +230,7 @@
     textNodes(el).forEach(n => {
       const v = n.nodeValue; WARN_RE.lastIndex = 0; let m;
       while ((m = WARN_RE.exec(v))) {
-        if (!warnHit(m, pay)) continue;
+        if (!warnHit(m, pay, noRenew)) continue;
         if (m[0].startsWith('갱신') && m.index > 0 && v[m.index - 1] === '비') continue;
         const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
         const q = r.getBoundingClientRect(); if (q.width < 1) continue;
@@ -477,14 +477,18 @@
         if (hideDiff) { if (root === document) scan.parsed = parsed.filter(pt => !pt.t.closest('[role="dialog"]')); const hn = hideDiffCols(scan); if (root === document) hiddenN = hn; scan.parsed = parsed; if (hn) fixSummary(root); }
         parsed.forEach(pt => {
           if (root === document && pt.t.closest('[role="dialog"]')) return;   // 미리보기 표는 따로
+          // 상품명(보험명 줄 또는 첫 줄)에 '실손'이 든 보험은 갱신 경고 제외
+          const nmRow = pt.rows.find(x => /^보험명$/.test(x.p.label.trim())) || pt.rows.find(x => x.tr === pt.t.querySelector('tr'));
+          const silson = nmRow ? nmRow.p.prod.map(c => /실손/.test(c.textContent || '')) : [];
           if (warnOn && pt.rows.some(x => /^(증권번호|갱신\s*유무)$/.test(x.p.label.trim()))) pt.rows.forEach(({ p }) => {
             const pay = /납입\s*기간/.test(p.label);
             const nameRow = /^보험명$/.test(p.label.trim()) || (p.prod[0] && p.prod[0].closest('tr') === pt.t.querySelector('tr'));
-            p.prod.forEach(c => {
+            p.prod.forEach((c, j) => {
               const ci = nameRow && ciNames.has((c.textContent || '').trim());
+              const noRenew = !!silson[j];
               const t = c.textContent.replace(/비갱신/g, ''); WARN_RE.lastIndex = 0; let m, hit = false;
-              while ((m = WARN_RE.exec(t))) if (warnHit(m, pay)) { hit = true; break; }
-              if (hit || ci) warnCells.set(c, { pay, ci });
+              while ((m = WARN_RE.exec(t))) if (warnHit(m, pay, noRenew)) { hit = true; break; }
+              if (hit || ci) warnCells.set(c, { pay, ci, noRenew });
             });
           });
           pt.rows.forEach(({ p }) => {
