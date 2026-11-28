@@ -190,25 +190,88 @@
   }
   // ⚠ 경고 — 위쪽 표에서 '갱신'(비갱신 제외)과, 납입기간 줄의 20년 초과 기간에 굵은 빨간 원(깜빡임) + '경고'
   const WARN = 'data-tce-warn';
+  // ── ⚠ 경고 규칙 (⚙ 경고 조건 창에서 추가·수정·삭제, 모든 고객 공통) ──
+  const WF = [
+    { k: 'name', t: '상품명', row: /^보험명$/, kind: 'text' },
+    { k: 'co', t: '보험사명', row: /^보험사명$/, kind: 'text' },
+    { k: 'renew', t: '갱신 유무', row: /^갱신유무$/, kind: 'text' },
+    { k: 'status', t: '계약상태', row: /^계약상태$/, kind: 'text' },
+    { k: 'paying', t: '납입 여부', row: /^납입여부$/, kind: 'text' },
+    { k: 'payYears', t: '납입기간(년)', row: /납입기간/, kind: 'num' },
+    { k: 'prem', t: '월납보험료(원)', row: /^월납보험료$/, kind: 'num' },
+    { k: 'age', t: '계약 후 지난 기간(년)', row: /^계약일$/, kind: 'num' },
+    { k: 'cov', t: '특약·보장 목록', row: null, kind: 'text' },
+    { k: 'who', t: '피보험자', row: null, kind: 'who' }
+  ];
+  const WOPS = { text: [['has', '포함'], ['not', '미포함']], num: [['ge', '이상'], ['le', '이하'], ['gt', '초과'], ['lt', '미만']], who: [['is', '이(가)']] };
+  const DEFAULT_WRULES = [
+    { id: 'renew', on: true, name: '갱신형 보험·특약', conds: [{ f: 'renew', op: 'has', v: '갱신형' }, { f: 'renew', op: 'not', v: '비갱신' }, { f: 'name', op: 'not', v: '실손' }], show: 'line', at: ['renew'] },
+    { id: 'pay20', on: true, name: '납입기간 20년 초과', conds: [{ f: 'payYears', op: 'gt', v: '20' }], show: 'line', at: ['payYears'] },
+    { id: 'ci', on: true, name: 'CI 특약', conds: [{ f: 'cov', op: 'has', v: 'CI' }], show: 'badge', at: ['name'], text: '⚠ CI', color: 'warn', count: true, numTag: 'CI' },
+    { id: 'drv', on: true, name: '운전자·화재 보험료', conds: [{ f: 'name', op: 'has', v: '운전자, 화재' }, { f: 'prem', op: 'ge', v: '15000' }], show: 'line', at: ['prem'] },
+    { id: 'new100', on: true, name: '고액 신규 계약', conds: [{ f: 'prem', op: 'ge', v: '100000' }, { f: 'age', op: 'le', v: '3' }], show: 'line', at: ['prem', 'age'] },
+    { id: 'x3', on: true, name: '갱신 인상 안내', conds: [{ f: 'renew', op: 'has', v: '갱신형 보험' }, { f: 'name', op: 'not', v: '실손' }], show: 'badge', at: ['prem'], text: '최대 3배 인상 예정', color: 'warn', count: false },
+    { id: 'yrs', on: true, name: '100세 기준 납입 연수', conds: [{ f: 'renew', op: 'has', v: '갱신형' }, { f: 'renew', op: 'not', v: '비갱신' }, { f: 'who', op: 'is', v: '본인' }], show: 'badge', at: ['payYears'], text: '{100-나이}년 납입', color: 'care', count: false, big: true }
+  ];
+  let wRules = JSON.parse(JSON.stringify(DEFAULT_WRULES)), wExcl = '자동차보험';
+  try { chrome.storage.local.get(['anno_wrules', 'anno_wexcl'], v => { if (v && Array.isArray(v.anno_wrules)) wRules = v.anno_wrules; if (v && typeof v.anno_wexcl === 'string') wExcl = v.anno_wexcl; scheduleApply(); }); } catch (e) {}
+  function saveWRules() { try { chrome.storage.local.set({ anno_wrules: wRules, anno_wexcl: wExcl }); } catch (e) {} }
+  const wWords = v => String(v || '').split(/[,，、]/).map(x => x.trim()).filter(Boolean);
+  const nsp = x => String(x || '').replace(/\s+/g, '');
+  function wHas(text, word) {
+    if (/^[A-Za-z]+$/.test(word)) return new RegExp('(^|[^A-Za-z])' + word + '([^A-Za-z]|$)').test(text);
+    return nsp(text).includes(nsp(word));
+  }
+  const reEsc = w => nsp(w).split('').map(ch => ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s*');
+  // 조건 하나 검사
+  function wTest(c, vals) {
+    const F = WF.find(x => x.k === c.f); if (!F) return false;
+    const v = vals[c.f];
+    if (F.kind === 'who') return c.v === '다른 사람' ? v === 'other' : v === 'self';
+    if (F.kind === 'num') { const n = parseFloat(String(c.v).replace(/,/g, '')); if (v == null || isNaN(n)) return false; return c.op === 'ge' ? v >= n : c.op === 'le' ? v <= n : c.op === 'gt' ? v > n : v < n; }
+    const ws = wWords(c.v); if (!ws.length) return true;
+    const hit = ws.some(w => wHas(v || '', w));
+    return c.op === 'not' ? !hit : hit;
+  }
+  // 밑줄 칠 부분(정규식) — 같은 항목에 '포함' 조건이 있으면 그 낱말, 아니면 항목별 값 모양
+  function wUnderline(rule, f) {
+    const c = (rule.conds || []).find(x => x.f === f && x.op === 'has');
+    if (c && wWords(c.v).length) return wWords(c.v).map(reEsc).join('|');
+    if (f === 'payYears') return '\\d+\\s*년';
+    if (f === 'prem') return '\\d[\\d,]*(?:\\s*원)?';
+    if (f === 'age') return '\\d{4}[-.\\/]\\d{1,2}[-.\\/]\\d{1,2}';
+    return '\\S(?:.*\\S)?';
+  }
+  function wSummary(r) {
+    const cs = (r.conds || []).map(c => {
+      const F = WF.find(x => x.k === c.f) || { t: c.f, kind: 'text' };
+      if (F.kind === 'who') return `피보험자가 ${c.v}`;
+      if (F.kind === 'num') return `${F.t} ${Number(String(c.v).replace(/,/g, '')).toLocaleString('ko-KR')} ${(WOPS.num.find(o => o[0] === c.op) || [, ''])[1]}`;
+      return `${F.t}에 '${c.v}' ${c.op === 'not' ? '없음' : '있음'}`;
+    }).join(' · ');
+    const at = (r.at || []).map(k => (WF.find(x => x.k === k) || { t: k }).t).join('·');
+    return `${cs || '조건 없음'} → ${at}에 ${r.show === 'badge' ? `「${r.text || ''}」 뱃지` : '밑줄 경고'}`;
+  }
   const WARN_RE = /(\d+)\s*년|갱신형?/g;
   const warnCells = new Map();   // 칸 → 납입기간 줄인가
   let warnKeys = new Set();       // 경고가 하나라도 있는 보험(번호표에 '경고')
   let ciKeys = new Set();         // CI 특약이 있는 보험(번호표에 'CI')
+  let tagKeys = new Map();        // 보험 → 번호표 경고 옆 꼬리말(예: CI)
   const warnHit = (m, pay, noRenew) => m[1] ? (pay && +m[1] > 20) : !noRenew;   // 실손 상품의 '갱신'은 경고 안 함
   let warnOn = true;
   try { chrome.storage.local.get(['anno_warn'], v => { warnOn = !(v && v.anno_warn === false); scheduleApply(); }); } catch (e) {}
   // CI 특약 — 아래 '상품별 보장목록'의 표(보장·특약 어느 쪽이든 보이는 것)에 'CI' 낱말이 있으면 그 상품 이름을 기억
   const ciNames = new Set();
-  const CI_RE = /(^|[^A-Za-z])CI([^A-Za-z]|$)/;
+  const covText = new Map();   // 상품 이름 → 아래 '상품별 보장목록' 표 글자 (보이는 쪽, 한 번 본 건 기억)
   function scanCI() {
     document.querySelectorAll('table').forEach(t => {
       if (t.closest('[role="dialog"]') || t.closest('[data-tce-ui]')) return;
       const head = t.querySelector('tr'); if (!head || !/보장명/.test(head.textContent || '')) return;
-      if (!CI_RE.test(t.textContent || '')) return;
+      const tt = t.textContent || '';
       // 카드 머리의 상품명 — 표 밖의 글자 중 위쪽 표 '보험명' 과 같은 것
       let card = t; while (card.parentElement && card.parentElement !== document.body && card.parentElement.querySelectorAll('table').length === 1) card = card.parentElement;
       const w = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
-      for (let x = w.nextNode(); x; x = w.nextNode()) { if (x.parentElement && x.parentElement.closest('table')) continue; const v = x.nodeValue.trim(); if (v.length >= 2) ciNames.add(v); }
+      for (let x = w.nextNode(); x; x = w.nextNode()) { if (x.parentElement && x.parentElement.closest('table')) continue; const v = x.nodeValue.trim(); if (v.length >= 2) { const old = covText.get(v) || ''; if (!old.includes(tt)) covText.set(v, old + ' ' + tt); } }
     });
   }
   function drawCI(el) {
@@ -221,7 +284,8 @@
     el.appendChild(tag);
   }
   function drawWarn(el, pay) {
-    const info = pay || {}; pay = !!info.pay; const noRenew = !!info.noRenew; const prem = !!info.prem;
+    const info = pay || {};
+    const RE0 = info.res && info.res.length ? new RegExp(info.res.map(x => '(?:' + x + ')').join('|'), 'g') : null;
     Array.prototype.filter.call(el.children, c => c.hasAttribute(WARN)).forEach(c => c.remove());
     if (getComputedStyle(el).display === 'none') return;
     if (!el.hasAttribute('data-tce-wnc')) {
@@ -232,10 +296,10 @@
     // 같은 줄 글자의 오른쪽 끝(칸 기준) — '경고'가 뒤따르는 글자를 가리지 않게
     const lineEnd = (n0, q0) => { let end = 0; textNodes(el).forEach(t => { const r = document.createRange(); r.selectNodeContents(t); Array.prototype.forEach.call(r.getClientRects(), q => { if (q.width > 0 && Math.abs((q.top + q.bottom) / 2 - (q0.top + q0.bottom) / 2) < q0.height / 2) end = Math.max(end, (q.right - box.left) * k - el.clientLeft); }); }); return end; };
     textNodes(el).forEach(n => {
-      const v = n.nodeValue; const RE = prem ? /\d{4}[-.\/]\d{1,2}[-.\/]\d{1,2}|\d[\d,]*(?:\s*원)?/g : WARN_RE; RE.lastIndex = 0; let m;
+      if (!RE0) return;
+      const v = n.nodeValue; const RE = RE0; RE.lastIndex = 0; let m;
       while ((m = RE.exec(v))) {
-        if (!prem && !warnHit(m, pay, noRenew)) continue;
-        if (m[0].startsWith('갱신') && m.index > 0 && v[m.index - 1] === '비') continue;
+        if (!m[0]) { RE.lastIndex++; continue; }
         const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
         const q = r.getBoundingClientRect(); if (q.width < 1) continue;
         const x = (q.left - box.left) * k - el.clientLeft, y = (q.top - box.top) * k - el.clientTop, w = q.width * k, h = q.height * k;
@@ -253,7 +317,7 @@
   }
   function drawAll() { painted.forEach((color, el) => { if (el.isConnected) drawCell(el, color); }); warnCells.forEach((pay, el) => { if (el.isConnected) drawWarn(el, pay); }); }
   function unWarnAll() {
-    warnCells.clear(); warnKeys = new Set(); ciKeys = new Set();
+    warnCells.clear(); warnKeys = new Set(); ciKeys = new Set(); tagKeys = new Map();
     document.querySelectorAll('[' + WARN + ']').forEach(e => e.remove());
     document.querySelectorAll('[data-tce-wnc]').forEach(c => {
       const v = c.getAttribute('data-tce-wnc');
@@ -499,58 +563,51 @@
         if (hideDiff) { if (root === document) scan.parsed = parsed.filter(pt => !pt.t.closest('[role="dialog"]')); const hn = hideDiffCols(scan); if (root === document) hiddenN = hn; scan.parsed = parsed; if (hn) fixSummary(root); }
         parsed.forEach(pt => {
           if (root === document && pt.t.closest('[role="dialog"]')) return;   // 미리보기 표는 따로
-          // 상품명(보험명 줄 또는 첫 줄)에 '실손'이 든 보험은 갱신 경고 제외
-          const nmRow = pt.rows.find(x => /^보험명$/.test(x.p.label.trim())) || pt.rows.find(x => x.tr === pt.t.querySelector('tr'));
-          const silson = nmRow ? nmRow.p.prod.map(c => /실손/.test(c.textContent || '')) : [];
-          // 자동차보험은 경고·자동 뱃지 모두 제외
-          const carIns = nmRow ? nmRow.p.prod.map(c => /자동차\s*보험/.test(c.textContent || '')) : [];
-          // 상품명에 '운전자'·'화재'가 든 보험인데 월납 보험료가 15,000원 이상이면 그 보험료에 경고
-          const premRow = pt.rows.find(x => x.p.label.replace(/\s+/g, '') === '월납보험료');
-          const bigPrem = premRow && nmRow ? nmRow.p.prod.map((c, j) => {
-            if (!/운전자|화재/.test(c.textContent || '')) return false;
-            const pc = premRow.p.prod[j]; const m = pc && (pc.textContent || '').replace(/,/g, '').match(/\d+/);
-            return !!m && +m[0] >= 15000;
-          }) : [];
-          // 월납 보험료 10만원 이상 + 계약한 지 3년 이내 → 보험료·계약일에 경고
-          const contRow = pt.rows.find(x => x.p.label.replace(/\s+/g, '') === '계약일');
-          const newBig = premRow && contRow ? premRow.p.prod.map((pc, j) => {
-            const m = (pc.textContent || '').replace(/,/g, '').match(/\d+/); if (!m || +m[0] < 100000) return false;
-            const d = ((contRow.p.prod[j] || {}).textContent || '').match(/(\d{4})[-.\/](\d{1,2})[-.\/](\d{1,2})/); if (!d) return false;
-            const since = new Date(+d[1], +d[2] - 1, +d[3]); const lim = new Date(); lim.setFullYear(lim.getFullYear() - 3);
-            return since >= lim;
-          }) : [];
-          // 갱신 유무가 '갱신형 보험'이면 월납 보험료 오른쪽에 '최대 3배 인상' 뱃지 (실손 제외, 화면에만 자동으로)
-          const renewRow = pt.rows.find(x => x.p.label.replace(/\s+/g, '') === '갱신유무');
-          // 갱신형(보험·특약)이면 100세 − 보험나이 = 실제 납입 연수를 납입기간 오른쪽에
-          const payRow = pt.rows.find(x => /납입\s*기간/.test(x.p.label));
-          const ageM = (document.body.textContent || '').match(/보험\s*나이\s*(\d{1,3})\s*세/);
-          if (warnOn && renewRow && payRow && ageM && +ageM[1] < 100) payRow.p.prod.forEach((pc, j) => {
-            const rt = ((renewRow.p.prod[j] || {}).textContent || '').replace(/\s+/g, '');
-            const wo = data.warnOff || {};
-            if (/갱신형(보험|특약)/.test(rt) && !carIns[j] && !(keys[j] && wo[keys[j] + '|*'])) badgeQ.push([pc, { c: 'care', t: `${100 - +ageM[1]}년 납입`, pos: 'a', big: true }, 'auto']);
-          });
-          if (warnOn && renewRow && premRow) premRow.p.prod.forEach((pc, j) => {
-            const rt = ((renewRow.p.prod[j] || {}).textContent || '').replace(/\s+/g, '');
-            const wo = data.warnOff || {};
-            if (/갱신형보험/.test(rt) && !silson[j] && !carIns[j] && !(keys[j] && wo[keys[j] + '|*'])) badgeQ.push([pc, { c: 'warn', t: '최대 3배 인상 예정', pos: 'a' }, 'auto']);
-          });
-          if (warnOn && pt.rows.some(x => /^(증권번호|갱신\s*유무)$/.test(x.p.label.trim()))) pt.rows.forEach(({ p }) => {
-            const pay = /납입\s*기간/.test(p.label);
-            const nameRow = /^보험명$/.test(p.label.trim()) || (p.prod[0] && p.prod[0].closest('tr') === pt.t.querySelector('tr'));
-            const isPrem = premRow && p === premRow.p, isCont = contRow && p === contRow.p;
-            p.prod.forEach((c, j) => {
+          // ⚠ 경고 규칙 적용 — 위쪽 보험 정보 표(증권번호·갱신 유무 줄이 있는 표)에서 보험마다 값을 읽어 규칙 검사
+          if (warnOn && pt.rows.some(x => /^(증권번호|갱신\s*유무)$/.test(x.p.label.trim()))) {
+            const rowOf = F => F.k === 'name' ? (pt.rows.find(x => /^보험명$/.test(x.p.label.trim())) || pt.rows.find(x => x.tr === pt.t.querySelector('tr')))
+              : F.row ? pt.rows.find(x => F.row.test(nsp(x.p.label))) : null;
+            const R = {}; WF.forEach(F => { R[F.k] = rowOf(F); });
+            const ageM = (document.body.textContent || '').match(/보험\s*나이\s*(\d{1,3})\s*세/);
+            const diff = diffKeysIn(scan);
+            const excl = wWords(wExcl);
+            const n = R.name ? R.name.p.prod.length : 0;
+            for (let j = 0; j < n; j++) {
+              const key = keys[j];
+              const cellOf = f => { const r = R[f === 'cov' ? 'name' : f]; return r ? r.p.prod[j] : null; };
+              const txt = f => { const c = cellOf(f); return c ? (c.textContent || '').trim() : ''; };
+              const name = txt('name');
+              if (excl.some(w => wHas(name, w))) continue;   // 제외 상품(예: 자동차보험)
+              const num = s0 => { const m = String(s0).replace(/,/g, '').match(/\d+(?:\.\d+)?/); return m ? +m[0] : null; };
+              const yrs = (() => { const ms = txt('payYears').match(/(\d+)\s*년/g); return ms ? Math.max(...ms.map(x => parseInt(x, 10))) : null; })();
+              const ageY = (() => { const d = txt('age').match(/(\d{4})[-.\/](\d{1,2})[-.\/](\d{1,2})/); return d ? (Date.now() - new Date(+d[1], +d[2] - 1, +d[3])) / (365.25 * 864e5) : null; })();
+              const vals = { name, co: txt('co'), renew: txt('renew'), status: txt('status'), paying: txt('paying'), payYears: yrs, prem: num(txt('prem')), age: ageY,
+                cov: covText.get(name) || '', who: key && diff.has(key) ? 'other' : 'self' };
               const wo = data.warnOff || {};
-              if (keys[j] && (wo[keys[j] + '|*'] || wo[keys[j] + '|' + p.label])) return;   // 손으로 해제한 경고
-              if (carIns[j]) return;   // 자동차보험 제외
-              const prem = !!(isPrem && (bigPrem[j] || newBig[j])) || !!(isCont && newBig[j]);
-              const ci = nameRow && ciNames.has((c.textContent || '').trim());
-              const noRenew = !!silson[j];
-              const t = c.textContent.replace(/비갱신/g, ''); WARN_RE.lastIndex = 0; let m, hit = false;
-              while ((m = WARN_RE.exec(t))) if (warnHit(m, pay, noRenew)) { hit = true; break; }
-              if (prem) hit = true;
-              if (hit || ci) { warnCells.set(c, { pay, ci, noRenew, prem }); if (root === document && keys[j] && !c.hasAttribute(HIDE)) { warnKeys.add(keys[j]); if (ci) ciKeys.add(keys[j]); } }   // 숨긴 보험(빼기·만 보기)은 세지 않음
-            });
-          });
+              if (key && wo[key + '|*']) continue;   // 이 보험 경고 모두 해제
+              wRules.forEach(rule => {
+                if (!rule.on || !(rule.conds || []).length || !rule.conds.every(c => wTest(c, vals))) return;
+                let shown = false;
+                (rule.at || []).forEach(f => {
+                  const c = cellOf(f); if (!c) return;
+                  const rowLabel = (R[f === 'cov' ? 'name' : f] || { p: {} }).p.label;
+                  if (key && wo[key + '|' + rowLabel]) return;   // 이 칸 경고만 해제
+                  if (rule.show === 'badge') {
+                    const t = String(rule.text || '').replace(/\{100-나이\}/g, ageM ? String(100 - +ageM[1]) : '?');
+                    badgeQ.push([c, { c: rule.color || 'warn', t, pos: 'a', big: !!rule.big }, 'auto']);
+                  } else {
+                    const info = warnCells.get(c) || { res: [] };
+                    info.res.push(wUnderline(rule, f)); warnCells.set(c, info);
+                  }
+                  shown = true;
+                });
+                if (shown && root === document && key && (rule.show !== 'badge' || rule.count)) {
+                  const hc = R.name && R.name.p.prod[j];
+                  if (!hc || !hc.hasAttribute(HIDE)) { warnKeys.add(key); if (rule.numTag) { if (!tagKeys.has(key)) tagKeys.set(key, new Set()); tagKeys.get(key).add(rule.numTag); } }
+                }
+              });
+            }
+          }
           pt.rows.forEach(({ p }) => {
             const rowRule = rules.find(r => r.sec === pt.sec && r.row === p.label);
             const rowHl = data.hl.find(h => h.sec === pt.sec && h.row === p.label && h.col === '*');
@@ -1155,10 +1212,10 @@
     try { numRoot.__tables = mainScan().parsed.map(pt => pt.t); } catch (e) { numRoot.__tables = []; }
     // 번호표를 새로 만드는 건 칸 수·고치는 중·옮기는 중이 바뀔 때만 (스크롤 중 다시 만들면 입력칸이 사라짐)
     let ord = []; try { ord = currentOrder(); } catch (e) {}
-    const wk = hs.map((h, i) => !warnKeys.has(ord[i]) ? 0 : ciKeys.has(ord[i]) ? 2 : 1);
+    const wk = hs.map((h, i) => !warnKeys.has(ord[i]) ? '' : ('⚠ 경고' + (tagKeys.has(ord[i]) ? ' · ' + [...tagKeys.get(ord[i])].join(' · ') : '')));
     // 숨긴 보험(빼기·만 보기)은 번호에서 빼고, 보이는 보험만 1,2,3… 차례로 번호를 매긴다
     const visIdx = []; const ordOf = hs.map((h, i) => { if (!shownCell(h)) return -1; visIdx.push(i); return visIdx.length - 1; });
-    const sig = hs.length + '#' + numEdit + '#' + (numBusy ? 1 : 0) + '#' + wk.join('') + '#' + ordOf.join(',');
+    const sig = hs.length + '#' + numEdit + '#' + (numBusy ? 1 : 0) + '#' + wk.join('|') + '#' + ordOf.join(',');
     if (numRoot.__sig === sig) { placeNums(); return; }
     numRoot.__sig = sig;
     numRoot.innerHTML = `<style>
@@ -1188,7 +1245,7 @@
           ? `<span class="ed" data-k="${i}" contenteditable="true" spellcheck="false" title="옮길 번호를 쓰고 Enter (Esc 취소)">${o + 1}</span>`
           : `<button class="n" data-k="${i}" ${dis} title="눌러서 번호를 바꾸면 그 자리로 옮깁니다">${o + 1}</button>`)
         + `<button class="ar" data-mv="${i}:1" ${last || numBusy ? 'disabled' : ''} title="오른쪽으로 한 칸">▶</button>`
-        + (wk[i] ? `<i class="wt">⚠ 경고${wk[i] === 2 ? '<b>· CI</b>' : ''}</i>` : '') + '</div>';
+        + (wk[i] ? `<i class="wt">${wk[i].replace(/</g, '&lt;')}</i>` : '') + '</div>';
     }).join('');
     placeNums();
     numRoot.querySelectorAll('[data-mv]').forEach(b => b.addEventListener('click', ev => {
@@ -1334,6 +1391,8 @@
       .hr{height:1px;background:#EEF0F4;margin:0 -2px}
       .tools{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
       .top{display:flex;gap:8px;align-items:center}
+      .ws{border:0;width:38px;height:38px;border-radius:50%;font-size:17px;background:rgba(255,255,255,.95);color:#4B5163;cursor:pointer;box-shadow:0 1px 2px rgba(17,24,39,.06),0 8px 24px rgba(17,24,39,.14),inset 0 0 0 1px rgba(17,24,39,.08);margin-left:-4px}
+      .ws:hover{color:#4F46E5}
       .wb{border:0;border-radius:99px;padding:9px 16px;font-weight:800;font-size:13.5px;color:#fff;background:linear-gradient(135deg,#F43F5E,#E11D2E);box-shadow:0 8px 22px rgba(225,29,46,.4);transition:transform .15s}
       .wb:hover{transform:translateY(-1px)}
       .wb b{display:inline-block;min-width:34px;text-align:center;background:#fff;color:#E11D2E;border-radius:99px;padding:1px 8px;margin-left:4px;font-size:14px;font-weight:900}
@@ -1371,7 +1430,7 @@
     </style>
       <div class="w">
         <div class="top">${enabled ? `<button class="wb" data-a="warnleft" ${warnShownN ? '' : 'disabled'} title="화면에 보이는 경고 상품 ${warnShownN}개 — 누르면 표 왼쪽으로 모읍니다 (Ctrl+Z 로 되돌리기)">⚠ 경고 상품 <b>${warnShownN}개</b></button>` : ''}
-        <button class="fab ${mode ? 'on' : ''} ${!enabled ? 'off' : ''}" data-a="toggle"><i>${fabIcon}</i>${fabLabel}</button></div>
+        ${enabled ? '<button class="ws" data-a="wsettings" title="경고 조건 설정 (추가·수정·삭제)">⚙</button>' : ''}<button class="fab ${mode ? 'on' : ''} ${!enabled ? 'off' : ''}" data-a="toggle"><i>${fabIcon}</i>${fabLabel}</button></div>
         ${barOpen ? `<div class="p">
           ${enabled ? `
           <div class="tools">
@@ -1401,6 +1460,7 @@
           ${moreOpen ? `<div class="mo">
             ${mode === 'hl' ? `<div class="row2"><span>형광펜 적용</span><div class="seg sm"><button data-a="s-one" class="${scope === 'one' ? 'sel' : ''}">이 고객</button><button data-a="s-all" class="${scope === 'all' ? 'sel' : ''}">모든 고객</button></div></div>` : ''}
             <button class="tg ${diffLeft ? 'sel' : ''}" data-a="diffleft"><span>다른 피보험자 보험 맨 왼쪽</span><s></s></button>
+            <button class="chip" data-a="wsettings" style="align-self:flex-start">⚙ 경고 조건 바꾸기</button>
             <button class="tg ${warnOn ? 'sel' : ''}" data-a="warn"><span>⚠ 경고 표시 (갱신·납입 20년↑·CI·보험료)</span><s></s></button>
             <div class="r dz">${ordered ? '<button class="chip" data-a="order-reset">CRM 원래 순서</button>' : ''}<button class="chip" data-a="clr-hl">형광펜 지우기</button><button class="chip" data-a="clr-ed">글자 원래대로</button><button class="chip" data-a="clr-bd">뱃지 지우기</button>${Object.keys(data.warnOff || {}).length ? `<button class="chip" data-a="wo-reset">해제한 경고 ${Object.keys(data.warnOff).length}개 되살리기</button>` : ''}<button class="chip" data-a="clr-all">전부 지우기</button>${rules.length ? `<button class="chip" data-a="clr-rules">모든 고객 형광펜 ${rules.length}개 지우기</button>` : ''}</div>
             <button class="pw" data-a="disable">⏻ 표시 기능 끄기</button>
@@ -1419,6 +1479,7 @@
     if (a === 'toggle') { barOpen = !barOpen; renderBar(); return; }
     if (a === 'more') { moreOpen = !moreOpen; renderBar(); return; }
     if (a === 'warnleft') { warnLeft(); return; }
+    if (a === 'wsettings') { openWarnSettings(); return; }
     if (a === 'warn') { warnOn = !warnOn; try { chrome.storage.local.set({ anno_warn: warnOn }); } catch (x) {} applyAll(); renderBar(); return; }
     if (a === 'diffleft') { diffLeft = !diffLeft; try { chrome.storage.local.set({ anno_diff_left: diffLeft }); } catch (x) {} renderBar(); if (diffLeft) { autoFixes = 0; replayOrder(); } return; }
     if (a === 'dv-all' || a === 'dv-hide' || a === 'dv-only') {
@@ -1570,6 +1631,140 @@
     Object.assign(b, { sec: loc.sec, row: loc.row, col: loc.col, pos: badgeSide(cell, ev.clientX) });
     await saveCustomer(); applyAll(); renderBar();
   }, true);
+
+  // ⚙ 경고 조건 창 — 규칙 목록(켜기/끄기·수정·삭제), 새 조건 만들기, 제외 상품
+  let wsHost = null, wsRoot = null, wsEdit = null, wsAsk = '';   // wsAsk: 한 번 더 눌러야 하는 버튼   // wsEdit: 고치는 중인 규칙(사본) 또는 null
+  function openWarnSettings() { if (wsHost) return; wsHost = document.createElement('div'); wsHost.setAttribute('data-tce-ui', '1');
+    wsHost.style.cssText = 'position:fixed;inset:0;z-index:2147483647;'; wsRoot = wsHost.attachShadow({ mode: 'closed' }); document.documentElement.appendChild(wsHost); wsEdit = null; renderWS(); }
+  function closeWS() { if (wsHost) wsHost.remove(); wsHost = null; wsRoot = null; wsEdit = null; }
+  const escH = x => String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  function renderWS() {
+    if (!wsRoot) return;
+    const fieldOpts = (sel, noCov) => WF.filter(F => !(noCov && (F.k === 'cov' || F.k === 'who'))).map(F => `<option value="${F.k}" ${F.k === sel ? 'selected' : ''}>${F.t}</option>`).join('');
+    let body;
+    if (!wsEdit) {
+      body = `<div class="hd"><div><b>⚠ 경고 조건</b><small>모든 고객에 똑같이 적용돼요</small></div><button class="x" data-w="close">✕</button></div>
+        <div class="list">${wRules.map((r, i) => `<div class="card ${r.on ? '' : 'off'}">
+            <button class="tg ${r.on ? 'sel' : ''}" data-w="tog-${i}" title="켜기/끄기"><s></s></button>
+            <div class="ct"><b>${escH(r.name || '이름 없음')}</b><span>${escH(wSummary(r))}</span></div>
+            <button class="ib" data-w="edit-${i}" title="수정">✏️</button><button class="ib ${wsAsk === 'del-' + i ? 'ask' : ''}" data-w="del-${i}" title="삭제">${wsAsk === 'del-' + i ? '삭제?' : '🗑'}</button></div>`).join('') || '<div class="empty">조건이 없어요. 아래에서 새로 만들어 보세요.</div>'}</div>
+        <button class="add" data-w="new">＋ 새 조건 만들기</button>
+        <div class="ex"><label>경고에서 뺄 상품 <small>상품명에 이 낱말이 있으면 경고 안 함 · 쉼표로 구분</small></label><input class="exi" value="${escH(wExcl)}" placeholder="예: 자동차보험, 여행자"></div>
+        <div class="ft"><button class="lnk ${wsAsk === 'reset' ? 'ask' : ''}" data-w="reset">${wsAsk === 'reset' ? '한 번 더 누르면 기본값으로' : '기본값으로 되돌리기'}</button><button class="ok" data-w="close">완료</button></div>`;
+    } else {
+      const r = wsEdit;
+      body = `<div class="hd"><div><b>${r.__new ? '＋ 새 조건' : '✏️ 조건 수정'}</b><small>모든 조건이 맞을 때 표시돼요</small></div><button class="x" data-w="cancel">✕</button></div>
+        <label>이름</label><input class="nm" value="${escH(r.name)}" placeholder="예: 고액 운전자보험">
+        <label>이럴 때</label>
+        <div class="conds">${(r.conds || []).map((c, i) => { const F = WF.find(x => x.k === c.f) || WF[0];
+          const ops = WOPS[F.kind].map(o => `<option value="${o[0]}" ${o[0] === c.op ? 'selected' : ''}>${o[1]}</option>`).join('');
+          const val = F.kind === 'who' ? `<select class="cv" data-i="${i}"><option ${c.v !== '다른 사람' ? 'selected' : ''}>본인</option><option ${c.v === '다른 사람' ? 'selected' : ''}>다른 사람</option></select>`
+            : `<input class="cv" data-i="${i}" value="${escH(c.v)}" placeholder="${F.kind === 'num' ? '숫자' : '낱말 (쉼표로 여러 개)'}" ${F.kind === 'num' ? 'inputmode="decimal"' : ''}>`;
+          return `<div class="cond"><select class="cf" data-i="${i}">${fieldOpts(c.f)}</select>${val}<select class="co" data-i="${i}" ${F.kind === 'who' ? 'style="display:none"' : ''}>${ops}</select><button class="ib" data-w="cdel-${i}" title="조건 빼기">✕</button></div>`; }).join('')}</div>
+        <button class="add sm" data-w="cadd">＋ 조건 더하기</button>
+        <label>이렇게 표시</label>
+        <div class="seg"><button data-w="show-line" class="${r.show !== 'badge' ? 'sel' : ''}">밑줄 + 경고</button><button data-w="show-badge" class="${r.show === 'badge' ? 'sel' : ''}">뱃지</button></div>
+        ${r.show === 'badge' ? `<div class="bd"><input class="bt" value="${escH(r.text)}" placeholder="뱃지 글자 (예: 최대 3배 인상 예정)">
+          <div class="r">${BADGES.map(b => `<button class="bc ${r.color === b.k ? 'sel' : ''}" data-w="col-${b.k}" style="background:${b.bg};color:${b.fg};box-shadow:inset 0 0 0 1px ${b.bd}">${b.t}색</button>`).join('')}</div>
+          <button class="tgl ${r.count ? 'sel' : ''}" data-w="count"><s></s>경고 상품 개수에 넣기</button>
+          <small class="hint">글자에 <b>{100-나이}</b> 를 쓰면 '100 − 보험나이' 숫자로 바뀌어요</small></div>` : ''}
+        <label>표시할 곳</label>
+        <div class="r">${WF.filter(F => F.k !== 'cov' && F.k !== 'who').map(F => `<button class="chip ${(r.at || []).includes(F.k) ? 'sel' : ''}" data-w="at-${F.k}">${F.t.replace(/\(.*\)/, '')}</button>`).join('')}</div>
+        ${r.__err ? `<div class="err">⚠ ${escH(r.__err)}</div>` : ''}
+        <div class="ft"><button class="lnk" data-w="cancel">취소</button><button class="ok" data-w="save">저장</button></div>`;
+    }
+    wsRoot.innerHTML = `<style>
+      *{box-sizing:border-box} button,input,select{font:inherit}
+      .bg{position:fixed;inset:0;background:rgba(15,23,42,.35);backdrop-filter:blur(2px);display:grid;place-items:center;font:14px/1.45 "Pretendard",-apple-system,"Malgun Gothic",sans-serif;color:#1F2330}
+      .m{width:min(560px,94vw);max-height:88vh;overflow:auto;background:#fff;border-radius:20px;padding:20px;display:flex;flex-direction:column;gap:10px;box-shadow:0 30px 80px rgba(15,23,42,.35);animation:pin .16s ease}
+      @keyframes pin{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+      .hd{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:4px}.hd b{font-size:18px;font-weight:800;display:block}.hd small{color:#8A90A2;font-size:12.5px}
+      .x{border:0;background:#F4F5F9;border-radius:10px;width:34px;height:34px;cursor:pointer;color:#4B5163}
+      .list{display:flex;flex-direction:column;gap:8px}
+      .card{display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:14px;background:#F8F9FC;box-shadow:inset 0 0 0 1px #ECEEF3}
+      .card.off{opacity:.55}
+      .ct{flex:1;min-width:0}.ct b{display:block;font-weight:800;font-size:14px}.ct span{display:block;font-size:12.5px;color:#6B7280;line-height:1.5}
+      .ib{border:0;background:#fff;border-radius:10px;width:34px;height:34px;cursor:pointer;box-shadow:inset 0 0 0 1px #E6E8EF;flex:none}
+      .ib:hover{background:#EEF0FF}
+      .ib.ask{width:auto;padding:0 10px;color:#fff;background:#E11D2E;font-weight:800;font-size:12px}
+      .lnk.ask{color:#E11D2E}
+      .tg{border:0;background:transparent;padding:0;cursor:pointer;flex:none}
+      .tg s,.tgl s{display:inline-block;text-decoration:none;width:38px;height:22px;border-radius:99px;background:#D1D5DB;position:relative;transition:background .15s;vertical-align:middle}
+      .tg s::after,.tgl s::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:left .15s}
+      .tg.sel s,.tgl.sel s{background:linear-gradient(135deg,#6366F1,#8B5CF6)}.tg.sel s::after,.tgl.sel s::after{left:19px}
+      .tgl{border:0;background:transparent;cursor:pointer;display:flex;align-items:center;gap:8px;font-weight:600;color:#374151;padding:2px 0}
+      .add{border:0;border-radius:12px;padding:11px;font-weight:800;color:#4F46E5;background:#EEF0FF;cursor:pointer}
+      .add.sm{padding:8px;font-size:13px;align-self:flex-start}
+      .empty{color:#8A90A2;text-align:center;padding:16px}
+      label{font-weight:800;font-size:13px;color:#374151;margin-top:6px}label small{display:block;font-weight:500;color:#8A90A2;font-size:12px}
+      input,select{border:0;border-radius:10px;padding:9px 11px;background:#F4F5F9;box-shadow:inset 0 0 0 1px #E6E8EF;outline:none;min-width:0}
+      input:focus,select:focus{box-shadow:inset 0 0 0 1.5px #818CF8;background:#fff}
+      .conds{display:flex;flex-direction:column;gap:6px}
+      .cond{display:grid;grid-template-columns:150px 1fr 86px 34px;gap:6px;align-items:center}
+      .seg{display:flex;background:#F1F2F7;border-radius:12px;padding:3px;gap:2px}
+      .seg button{flex:1;border:0;background:transparent;border-radius:9px;padding:8px;font-weight:700;color:#4B5163;cursor:pointer}
+      .seg button.sel{background:#fff;color:#4F46E5;box-shadow:0 1px 2px rgba(17,24,39,.08),0 2px 8px rgba(17,24,39,.06)}
+      .bd{display:flex;flex-direction:column;gap:8px;background:#FAFAFC;border-radius:12px;padding:10px;box-shadow:inset 0 0 0 1px #EEF0F4}
+      .r{display:flex;gap:6px;flex-wrap:wrap}
+      .bc{border:0;border-radius:9px;padding:6px 10px;font-weight:800;font-size:12px;cursor:pointer}
+      .bc.sel,.chip.sel{outline:2px solid #6366F1;outline-offset:2px}
+      .chip{border:0;border-radius:99px;padding:7px 12px;font-weight:700;font-size:12.5px;background:#F4F5F9;color:#374151;cursor:pointer;box-shadow:inset 0 0 0 1px #E6E8EF}
+      .chip.sel{background:#EEF0FF;color:#4338CA;outline:none;box-shadow:inset 0 0 0 1.5px #818CF8}
+      .hint{color:#8A90A2;font-size:12px}.hint b{color:#4F46E5}
+      .err{color:#B42318;background:#FEF3F2;border-radius:10px;padding:8px 11px;font-weight:700;font-size:13px}
+      .ex{display:flex;flex-direction:column;gap:6px}
+      .ft{display:flex;justify-content:space-between;align-items:center;margin-top:8px}
+      .lnk{border:0;background:transparent;color:#8A90A2;font-weight:700;cursor:pointer;padding:8px}
+      .ok{border:0;border-radius:12px;padding:10px 22px;font-weight:800;color:#fff;background:linear-gradient(135deg,#6366F1,#8B5CF6);cursor:pointer;box-shadow:0 8px 20px rgba(99,102,241,.35)}
+    </style><div class="bg"><div class="m">${body}</div></div>`;
+    const bg = wsRoot.querySelector('.bg');
+    bg.addEventListener('pointerdown', ev => { if (ev.target === bg) { wsEdit ? (wsEdit = null, renderWS()) : closeWS(); } });
+    bg.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Escape') { wsEdit ? (wsEdit = null, renderWS()) : closeWS(); } });
+    wsRoot.querySelectorAll('[data-w]').forEach(b => b.addEventListener('click', ev => { ev.stopPropagation(); onWS(b.dataset.w); }));
+    const exi = wsRoot.querySelector('.exi'); if (exi) exi.addEventListener('change', () => { wExcl = exi.value; saveWRules(); applyAll(); });
+    if (wsEdit) {
+      const r = wsEdit;
+      const nm = wsRoot.querySelector('.nm'); nm.addEventListener('input', () => { r.name = nm.value; });
+      const bt = wsRoot.querySelector('.bt'); if (bt) bt.addEventListener('input', () => { r.text = bt.value; });
+      wsRoot.querySelectorAll('.cf').forEach(sel => sel.addEventListener('change', () => { const c = r.conds[+sel.dataset.i]; c.f = sel.value; const F = WF.find(x => x.k === c.f); c.op = WOPS[F.kind][0][0]; c.v = F.kind === 'who' ? '본인' : ''; renderWS(); }));
+      wsRoot.querySelectorAll('.co').forEach(sel => sel.addEventListener('change', () => { r.conds[+sel.dataset.i].op = sel.value; }));
+      wsRoot.querySelectorAll('.cv').forEach(inp => inp.addEventListener(inp.tagName === 'SELECT' ? 'change' : 'input', () => { r.conds[+inp.dataset.i].v = inp.value; }));
+    }
+  }
+  function onWS(a) {
+    if (a === 'close') { closeWS(); return; }
+    if (a !== wsAsk) wsAsk = '';
+    if (!wsEdit) {
+      if (a.startsWith('tog-')) { const r = wRules[+a.slice(4)]; r.on = !r.on; saveWRules(); applyAll(); }
+      else if (a.startsWith('edit-')) { const i = +a.slice(5); wsEdit = JSON.parse(JSON.stringify(wRules[i])); wsEdit.__i = i; }
+      else if (a.startsWith('del-')) { if (wsAsk !== a) { wsAsk = a; renderWS(); return; } wRules.splice(+a.slice(4), 1); saveWRules(); applyAll(); }
+      else if (a === 'new') wsEdit = { __new: true, id: 'u' + Date.now().toString(36), on: true, name: '', conds: [{ f: 'name', op: 'has', v: '' }], show: 'line', at: ['name'], text: '', color: 'warn', count: true };
+      else if (a === 'reset') { if (wsAsk !== a) { wsAsk = a; renderWS(); return; } wRules = JSON.parse(JSON.stringify(DEFAULT_WRULES)); wExcl = '자동차보험'; saveWRules(); applyAll(); }
+      renderWS(); return;
+    }
+    const r = wsEdit;
+    if (a === 'cancel') wsEdit = null;
+    else if (a === 'cadd') r.conds.push({ f: 'prem', op: 'ge', v: '' });
+    else if (a.startsWith('cdel-')) r.conds.splice(+a.slice(5), 1);
+    else if (a === 'show-line') r.show = 'line';
+    else if (a === 'show-badge') { r.show = 'badge'; if (!r.text) r.text = r.name || '확인 필요'; if (!r.color) r.color = 'warn'; }
+    else if (a.startsWith('col-')) r.color = a.slice(4);
+    else if (a === 'count') r.count = !r.count;
+    else if (a.startsWith('at-')) { const k = a.slice(3); r.at = (r.at || []).includes(k) ? r.at.filter(x => x !== k) : (r.at || []).concat(k); }
+    else if (a === 'save') {
+      const err = !r.conds.length ? '조건을 하나 이상 넣어 주세요'
+        : r.conds.some(c => (WF.find(x => x.k === c.f) || {}).kind !== 'who' && !String(c.v).trim()) ? '비어 있는 조건 값을 채워 주세요'
+        : !(r.at || []).length ? '표시할 곳을 하나 이상 골라 주세요'
+        : r.show === 'badge' && !String(r.text || '').trim() ? '뱃지 글자를 써 주세요' : '';
+      if (err) { r.__err = err; renderWS(); return; }
+      delete r.__err;
+      if (!String(r.name || '').trim()) r.name = wSummary(r).split(' → ')[0].slice(0, 24);
+      const i = r.__i, isNew = r.__new; delete r.__i; delete r.__new;
+      if (isNew) wRules.push(r); else wRules[i] = r;
+      saveWRules(); applyAll(); wsEdit = null; toast(isNew ? '＋ 새 경고 조건을 만들었습니다' : '✏️ 경고 조건을 고쳤습니다');
+    }
+    renderWS();
+  }
 
   // ✎ 뱃지·형광펜 수정/삭제 창 — 뱃지 모드에서 뱃지를 누르거나, 어느 모드든 뱃지·형광펜 위에서 오른쪽 클릭
   let popHost = null, popRoot = null, popRef = null;
@@ -1803,7 +1998,7 @@
   ['pointermove', 'pointerup'].forEach(t => document.addEventListener(t, () => { if (userTouchAt && Date.now() - userTouchAt < 6000) userTouchAt = Date.now(); }, true));
   ['pointerdown', 'mousedown', 'keydown'].forEach(t => document.addEventListener(t, ev => {
     if (t === 'keydown') {
-      if (!enabled || !cid || edBox || !(ev.ctrlKey || ev.metaKey) || ev.altKey || !ev.key) return;
+      if (!enabled || !cid || edBox || wsHost || !(ev.ctrlKey || ev.metaKey) || ev.altKey || !ev.key) return;
       // CRM 입력칸(메모 등)에서 쓰는 Ctrl+Z 는 그대로 둔다
       const tg = ev.composedPath ? ev.composedPath()[0] : ev.target;
       if (tg && tg.nodeType === 1 && (tg.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName))) return;
