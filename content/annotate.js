@@ -212,12 +212,16 @@
     { id: 'new100', on: true, name: '고액 신규 계약', conds: [{ f: 'prem', op: 'ge', v: '100000' }, { f: 'age', op: 'le', v: '3' }], show: 'line', at: ['prem', 'age'] },
     { id: 'x3', on: true, name: '갱신 인상 안내', conds: [{ f: 'renew', op: 'has', v: '갱신형 보험' }, { f: 'name', op: 'not', v: '실손' }], show: 'badge', at: ['prem'], text: '최대 3배 인상 예정', color: 'warn', count: false },
     { id: 'conv', on: true, name: '계약 전환 안내', conds: [{ f: 'name', op: 'has', v: '305, 315, 325, 335, 345, 355' }], show: 'badge', at: ['name'], text: '계약 전환 안내 확인 필요', color: 'warn', count: true },
-    { id: 'yrs', on: true, name: '100세 기준 납입 연수', conds: [{ f: 'renew', op: 'has', v: '갱신형' }, { f: 'renew', op: 'not', v: '비갱신' }, { f: 'who', op: 'is', v: '본인' }], show: 'badge', at: ['payYears'], text: '{100-나이}년 납입', color: 'care', count: false, big: true }
+    { id: 'yrs', on: true, name: '100세 기준 납입 연수 (갱신형 보험)', conds: [{ f: 'renew', op: 'has', v: '갱신형 보험' }, { f: 'who', op: 'is', v: '본인' }], show: 'badge', at: ['payYears'], text: '{100-나이}년 납입', color: 'care', count: false, big: true },
+    { id: 'yrs2', on: true, name: '100세 기준 납입 연수 (갱신형 특약)', conds: [{ f: 'renew', op: 'has', v: '갱신형 특약' }, { f: 'who', op: 'is', v: '본인' }], show: 'badge', at: ['payYears'], text: '{100-나이}년납 특약', color: 'care', count: false, big: true }
   ];
   let wRules = JSON.parse(JSON.stringify(DEFAULT_WRULES)), wExcl = '자동차보험';
-  try { chrome.storage.local.get(['anno_wrules', 'anno_wexcl', 'anno_wdefs'], v => {
+  try { chrome.storage.local.get(['anno_wrules', 'anno_wexcl', 'anno_wdefs'], v => setTimeout(() => {   // (아래 도우미 함수가 준비된 뒤 실행)
     if (v && Array.isArray(v.anno_wrules)) {
       wRules = v.anno_wrules;
+      // 예전 '100세 기준 납입 연수'(갱신형 보험·특약 함께)를 보험용으로 바꿈 — 특약은 새 조건('N년납 특약')이 맡음
+      const old = wRules.find(r => r.id === 'yrs' && (r.conds || []).some(c => c.f === 'renew' && c.op === 'has' && nsp(c.v) === '갱신형'));
+      if (old) { const fresh = DEFAULT_WRULES.find(d => d.id === 'yrs'); old.conds = JSON.parse(JSON.stringify(fresh.conds)); old.name = fresh.name; saveWRules(); }
       // 업데이트로 새로 생긴 기본 조건은 한 번만 더해 줌 (지운 기본 조건은 되살리지 않음)
       const seen = Array.isArray(v.anno_wdefs) ? v.anno_wdefs : wRules.map(r => r.id);
       const add = DEFAULT_WRULES.filter(d => !seen.includes(d.id) && !wRules.some(r => r.id === d.id));
@@ -225,7 +229,7 @@
     }
     if (v && typeof v.anno_wexcl === 'string') wExcl = v.anno_wexcl;
     scheduleApply();
-  }); } catch (e) {}
+  }, 0)); } catch (e) {}
   function saveWRules() { try { chrome.storage.local.set({ anno_wrules: wRules, anno_wexcl: wExcl, anno_wdefs: DEFAULT_WRULES.map(d => d.id) }); } catch (e) {} }
   const wWords = v => String(v || '').split(/[,，、]/).map(x => x.trim()).filter(Boolean);
   const nsp = x => String(x || '').replace(/\s+/g, '');
