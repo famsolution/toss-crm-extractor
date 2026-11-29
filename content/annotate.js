@@ -363,6 +363,7 @@
   let redrawTimer = null;
   function scheduleRedraw() { clearTimeout(redrawTimer); redrawTimer = setTimeout(() => { applying = true; try { drawAll(); } finally { setTimeout(() => { applying = false; }, 0); } }, 120); }
   window.addEventListener('resize', scheduleRedraw);
+  let rsT = null; window.addEventListener('resize', () => { clearTimeout(rsT); rsT = setTimeout(scheduleApply, 250); });   // 칸 폭이 바뀌면 뱃지 크기·자리 다시 맞춤
   function restoreEdits() {
     editedNodes.forEach(list => list.forEach(x => { try { if (x.node.nodeValue !== x.orig) x.node.nodeValue = x.orig; } catch (e) {} }));
     editedNodes.clear();
@@ -540,6 +541,18 @@
     const slot = cell.__bdSlot;
     let left;
     if (auto && slot.a + w > W - 2) {
+      // 오른쪽 남은 자리에 맞춰 뱃지를 줄임 (너무 작아지면 아래 줄로)
+      const room = W - 2 - slot.a;
+      const k0 = room / w;
+      if (k0 >= 0.55) {
+        const fs = parseFloat(el.style.fontSize) || 12;
+        el.style.fontSize = Math.max(9, fs * k0 * 0.97).toFixed(1) + 'px';
+        el.style.paddingLeft = el.style.paddingRight = Math.max(3, h * 0.38 * k0).toFixed(1) + 'px';
+        el.style.height = Math.max(14, h * Math.max(0.78, k0)).toFixed(1) + 'px';
+        const w2 = el.offsetWidth;
+        if (slot.a + w2 <= W - 1) { el.style.left = Math.round(slot.a) + 'px'; slot.a += w2 + 4; return; }
+        el.style.fontSize = fs + 'px'; el.style.height = h + 'px'; el.style.paddingLeft = el.style.paddingRight = Math.round(h * 0.38) + 'px';
+      }
       // 자동 뱃지가 글자 옆에 안 들어가면 글자 바로 아래에 (글자를 가리지 않게)
       const box = cell.getBoundingClientRect(); const k = box.width ? cell.offsetWidth / box.width : 1;
       let bottom = 0, start = W;
