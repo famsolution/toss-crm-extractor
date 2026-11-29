@@ -818,6 +818,7 @@
       autoCells.forEach(layoutAuto); autoCells.clear();
       strikeQ.forEach(drawStrike);
       circleQ.forEach(([c, w]) => drawCircle(c, w));
+      selRepaint();
     } finally { setTimeout(() => { applying = false; }, 0); }
     setTimeout(syncWarnCount, 0);
     if (painted.size && document.querySelector('[role="dialog"]')) { setTimeout(scheduleRedraw, 400); setTimeout(scheduleRedraw, 1200); }
@@ -863,6 +864,11 @@
     if (passThrough(e, cell)) return;
     e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
     const loc = locate(cell); if (!loc || !loc.row) return;
+    if (mode !== 'erase' && mode !== 'edit' && !loc.isLabel) {
+      const hit = eraseHit(cell, e.clientX, e.clientY, { pad: 0, noHl: mode === 'hl' });
+      if (hit) { selectObj(hit, cell, loc); return; }
+    }
+    clearSel();
     if (mode === 'hl') toggleHighlight(loc);
     else if (mode === 'edit' && !loc.isLabel) openEditor(cell, loc);
     else if (mode === 'badge' && !loc.isLabel) addBadge(cell, loc, e.clientX);
@@ -1597,7 +1603,8 @@
       .sw.sel{box-shadow:0 0 0 2px #fff,0 0 0 4px #6366F1}
       .hint{font-size:12px;color:#4B5163;line-height:1.6;background:linear-gradient(180deg,#F7F7FF,#F3F4FB);border-radius:12px;padding:9px 11px;box-shadow:inset 0 0 0 1px #E8E9F7}
       .hr{height:1px;background:#EEF0F4;margin:0 -2px}
-      .tools{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+      .strip{position:absolute;right:0;bottom:calc(100% + 8px);animation:pin .16s ease}
+      .tools{display:flex;gap:4px;padding:5px;background:rgba(255,255,255,.96);backdrop-filter:blur(14px);border-radius:16px;box-shadow:0 1px 2px rgba(17,24,39,.05),0 12px 32px rgba(17,24,39,.18),inset 0 0 0 1px rgba(17,24,39,.06)}
       .top{display:flex;gap:8px;align-items:center}
       .ta{border:0;height:38px;min-width:52px;padding:0 16px;border-radius:99px;font-weight:900;font-size:14px;letter-spacing:.5px;color:#fff;background:linear-gradient(135deg,#F43F5E,#E11D2E);cursor:pointer;box-shadow:0 8px 22px rgba(225,29,46,.4)}
       .ta:hover{filter:brightness(1.06)}
@@ -1622,8 +1629,8 @@
       .bdg.sel{outline:2px solid #6366F1;outline-offset:2px}
       .bt{width:100%;border:0;border-radius:10px;padding:8px 11px;font:inherit;font-size:12.5px;background:#F4F5F9;box-shadow:inset 0 0 0 1px #E6E8EF;outline:none}
       .bt:focus{box-shadow:inset 0 0 0 1.5px #818CF8;background:#fff}
-      .tools button{border:0;border-radius:14px;padding:10px 4px 9px;background:#F4F5F9;color:#4B5163;font-weight:700;font-size:12.5px;display:flex;flex-direction:column;align-items:center;gap:4px;box-shadow:inset 0 0 0 1px #E6E8EF;transition:background .12s,color .12s,box-shadow .12s}
-      .tools button i{font-style:normal;font-size:20px;line-height:1}
+      .tools button{border:0;border-radius:12px;padding:7px 6px 6px;min-width:52px;white-space:nowrap;background:#F4F5F9;color:#4B5163;font-weight:700;font-size:12.5px;display:flex;flex-direction:column;align-items:center;gap:4px;box-shadow:inset 0 0 0 1px #E6E8EF;transition:background .12s,color .12s,box-shadow .12s}
+      .tools button i{font-style:normal;font-size:18px;line-height:1}
       .tools button:hover{background:#EEF0FF;color:#4F46E5}
       .tools button.sel{background:linear-gradient(135deg,#6366F1,#8B5CF6);color:#fff;box-shadow:0 6px 16px rgba(99,102,241,.35)}
       .tip{font-size:12px;color:#6B7280;text-align:center;line-height:1.5}
@@ -1643,10 +1650,7 @@
       .t{font-size:12.5px;font-weight:600;background:rgba(31,35,48,.94);backdrop-filter:blur(8px);color:#fff;border-radius:12px;padding:8px 13px;opacity:0;transform:translateY(-4px);transition:opacity .25s,transform .25s;max-width:320px;box-shadow:0 10px 28px rgba(17,24,39,.3);pointer-events:none}
     </style>
       <div class="w">
-        <div class="top">${enabled && !taOpen ? '<button class="ta" data-a="ta" title="눌러서 경고 상품 보기">TA</button>' : ''}${enabled && taOpen ? `<button class="wb" data-a="warnleft" ${warnShownN ? '' : 'disabled'} title="화면에 보이는 경고 상품 ${warnShownN}개 — 누르면 표 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 (Ctrl+Z 로 되돌리기)">⚠ 경고 상품 <b>${warnShownN}개</b></button>` : ''}
-        ${enabled ? `<button class="an ${/^(badge|strike|circle|erase)$/.test(mode) ? 'sel' : ''}" data-a="analysis" title="1차 상담 도구 — 유지·경고·확인·주의 뱃지, 보험료 사선">📊 1차 상담</button>` : ''}${enabled ? '<button class="ws" data-a="wsettings" title="경고 조건 설정 (추가·수정·삭제)">⚙</button>' : ''}<button class="fab ${mode ? 'on' : ''} ${!enabled ? 'off' : ''}" data-a="toggle"><i>${fabIcon}</i>${fabLabel}</button></div>
-        ${barOpen ? `<div class="p">
-          ${enabled ? `
+        ${barOpen && enabled ? `<div class="strip">
           <div class="tools">
             <button data-a="mode-off" class="${!mode ? 'sel' : ''}"><i>👀</i>보기</button>
             <button data-a="mode-hl" class="${mode === 'hl' ? 'sel' : ''}"><i>🖍</i>형광펜</button>
@@ -1656,17 +1660,22 @@
             <button data-a="mode-circle" class="${mode === 'circle' ? 'sel' : ''}"><i style="color:#EF4444;font-weight:900">◯</i>원</button>
             <button data-a="mode-erase" class="${mode === 'erase' ? 'sel' : ''}"><i>🧽</i>지우기</button>
           </div>
+        </div>` : ''}
+        <div class="top">${enabled && !taOpen ? '<button class="ta" data-a="ta" title="눌러서 경고 상품 보기">TA</button>' : ''}${enabled && taOpen ? `<button class="wb" data-a="warnleft" ${warnShownN ? '' : 'disabled'} title="화면에 보이는 경고 상품 ${warnShownN}개 — 누르면 표 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 (Ctrl+Z 로 되돌리기)">⚠ 경고 상품 <b>${warnShownN}개</b></button>` : ''}
+        ${enabled ? `<button class="an ${/^(badge|strike|circle|erase)$/.test(mode) ? 'sel' : ''}" data-a="analysis" title="1차 상담 도구 — 유지·경고·확인·주의 뱃지, 보험료 사선">📊 1차 상담</button>` : ''}${enabled ? '<button class="ws" data-a="wsettings" title="경고 조건 설정 (추가·수정·삭제)">⚙</button>' : ''}<button class="fab ${mode ? 'on' : ''} ${!enabled ? 'off' : ''}" data-a="toggle"><i>${fabIcon}</i>${fabLabel}</button></div>
+        ${barOpen ? `<div class="p">
+          ${enabled ? `
           ${mode === 'badge' ? `
           <div class="r bds">${['s-keep', 's-warn', 's-check', 's-care', 'rec', 'note', 'end'].map(k => BADGES.find(b => b.k === k)).map(b => `<button class="bdg ${curBadge === b.k ? 'sel' : ''}" data-a="bd-${b.k}" style="background:${b.bg};color:${b.fg};box-shadow:inset 0 0 0 1px ${b.bd}">${b.t}</button>`).join('')}</div>
           <input class="bt" maxlength="12" placeholder="직접 쓰기 (비우면 '${badgeStyle(curBadge).t}')" value="${customBadge.replace(/"/g, '&quot;')}">
-          <div class="tip">칸 누르면 붙이기 · 끌면 옮기기<br>붙은 뱃지를 누르면 수정·삭제</div>` : ''}
+          <div class="tip">칸 누르면 붙이기 · 끌면 옮기기<br>뱃지 누르면 선택 → <b>Del</b> 삭제 · 두 번 누르면 수정</div>` : ''}
           ${mode === 'hl' ? `
           <div class="r">${COLORS.map(c => `<button class="sw ${curColor === c.k ? 'sel' : ''}" data-a="c-${c.k}" title="${c.name}" style="background:${c.bg}"></button>`).join('')}
             <button data-a="c-x" class="sw er ${curColor === 'x' ? 'sel' : ''}" title="지우개 — 누른 칸의 색 지우기">🧽</button></div>
-          <div class="tip">칸을 누르거나 <b>끌어서</b> 칠해요 · 줄 이름은 줄 전체<br>칠한 칸 <b>오른쪽 클릭</b> → 색 바꾸기·삭제${scope === 'all' ? ' · <b>모든 고객</b>' : ''}</div>` : ''}
-          ${mode === 'circle' ? `<div class="tip">'30년' 같은 글자를 누르면 <b>빨간 원</b> · 한 번 더 누르면 지움</div>` : ''}
+          <div class="tip">칸을 누르거나 <b>끌어서</b> 칠해요 · 줄 이름은 줄 전체<br>칠한 곳 <b>오른쪽 클릭</b> → 삭제${scope === 'all' ? ' · <b>모든 고객</b>' : ''}</div>` : ''}
+          ${mode === 'circle' ? `<div class="tip">'30년' 같은 글자를 누르면 <b>빨간 원</b> · 원을 누르면 선택 → <b>Del</b></div>` : ''}
           ${mode === 'erase' ? `<div class="tip">지울 <b>뱃지·사선·원·형광펜</b>을 직접 누르면 그것만 지워요 · 줄 이름 칸을 누르면 그 줄 전체</div>` : ''}
-          ${mode === 'strike' ? `<div class="tip">보험료 칸을 누르면 <b>빨간 사선</b> · 한 번 더 누르면 지움</div>` : ''}
+          ${mode === 'strike' ? `<div class="tip">보험료 칸을 누르면 <b>빨간 사선</b> · 사선을 누르면 선택 → <b>Del</b></div>` : ''}
           ${mode === 'edit' ? `<div class="tip">칸을 누르고 입력 → <b>Enter</b> · 색은 칸 아래에서</div>` : ''}
           ${!mode ? `<div class="tip">표를 눌러도 아무것도 바뀌지 않아요</div>` : ''}
           <div class="hr"></div>
@@ -1805,34 +1814,90 @@
     await saveCustomer(); applyAll();
     toast(i >= 0 ? '◯ 원을 지웠습니다' : `◯ '${word || '칸 글자'}'에 원을 그렸습니다 (Ctrl+Z 로 되돌리기)`);
   }
-  // 🧽 지우기 — 누른 표시 하나만 지움 (뱃지·사선·원 → 없으면 그 칸의 형광펜)
-  function eraseHit(cell, x, y) {
+  // 🧽 지우기·선택 — 누른 자리의 표시 하나 (뱃지·사선·원 → 없으면 그 칸의 형광펜)
+  function eraseHit(cell, x, y, opt) {
     if (!cell) return null;
-    const pad = 5; let best = null, bestA = Infinity;
+    opt = opt || {};
+    const pad = opt.pad == null ? 5 : opt.pad; let best = null, bestA = Infinity;
     cell.querySelectorAll('[data-tce-bd]:not([data-tce-bd="auto"]),[data-tce-strike]').forEach(el => {
       const r = el.getBoundingClientRect();
       if (x < r.left - pad || x > r.right + pad || y < r.top - pad || y > r.bottom + pad) return;
+      // 사선은 선 가까이(왼쪽 아래 → 오른쪽 위), 원은 타원 안만 — 겹쳐 있어도 누른 것을 고르게
+      if (el.hasAttribute('data-tce-circle')) {
+        const nx = (x - (r.left + r.width / 2)) / (r.width / 2 + pad), ny = (y - (r.top + r.height / 2)) / (r.height / 2 + pad);
+        if (nx * nx + ny * ny > 1) return;
+      } else if (el.hasAttribute('data-tce-strike')) {
+        const L = Math.hypot(r.width, r.height) || 1;
+        const d = Math.abs(r.height * (x - r.left) + r.width * (y - r.bottom)) / L;
+        if (d > 6 + pad) return;
+      }
       const a = r.width * r.height; if (a < bestA) { bestA = a; best = el; }
     });
-    if (best) return best;
+    if (best || opt.noHl) return best;
     const ov = Array.prototype.find.call(cell.children, c => c.hasAttribute(HL));
     if (ov) for (const d of ov.children) { const r = d.getBoundingClientRect(); if (x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad) return ov; }
     return null;
   }
-  async function eraseAt(cell, loc, x, y) {
-    const el = eraseHit(cell, x, y);
-    if (!el) { toast('🧽 지울 뱃지·사선·원·형광펜을 직접 눌러 주세요'); return; }
+  // 표시 요소 → 종류·열쇠 (다시 그려져도 같은 표시를 찾을 수 있게)
+  function objKey(el) {
+    if (el.hasAttribute(BD)) return 'b:' + el.getAttribute(BD);
+    if (el.hasAttribute('data-tce-circle')) return 'c:' + el.getAttribute('data-tce-circle');
+    if (el.hasAttribute('data-tce-strike')) return 's';
+    return 'h';
+  }
+  function objFind(cell, key) {
+    if (key[0] === 'b') return document.querySelector('[' + BD + '="' + key.slice(2) + '"]');
+    if (key[0] === 'c') return Array.prototype.find.call(cell.querySelectorAll('[data-tce-circle]'), e => e.getAttribute('data-tce-circle') === key.slice(2)) || null;
+    if (key === 's') return cell.querySelector('[data-tce-strike]:not([data-tce-circle])');
+    return Array.prototype.find.call(cell.children, c => c.hasAttribute(HL)) || null;
+  }
+  async function deleteObj(key, loc) {
     const same = v => v.sec === loc.sec && v.row === loc.row && v.col === loc.col;
     let msg = '';
     snapshot();
-    if (el.hasAttribute(BD)) { const i = Number(el.getAttribute(BD)); const b = data.badges[i]; if (!b) return; data.badges.splice(i, 1); msg = `🏷 '${b.t}' 뱃지`; }
-    else if (el.hasAttribute('data-tce-circle')) { const w = el.getAttribute('data-tce-circle'); const i = data.circles.findIndex(v => same(v) && (v.w || '') === w); if (i < 0) return; data.circles.splice(i, 1); msg = '◯ 원'; }
-    else if (el.hasAttribute('data-tce-strike')) { data.strikes = data.strikes.filter(v => !same(v)); msg = '⟋ 사선'; }
+    if (key[0] === 'b') { const i = Number(key.slice(2)); const b = data.badges[i]; if (!b) return; data.badges.splice(i, 1); msg = `🏷 '${b.t}' 뱃지`; }
+    else if (key[0] === 'c') { const w = key.slice(2); const i = data.circles.findIndex(v => same(v) && (v.w || '') === w); if (i < 0) return; data.circles.splice(i, 1); msg = '◯ 원'; }
+    else if (key === 's') { data.strikes = data.strikes.filter(v => !same(v)); msg = '⟋ 사선'; }
     else { data.hl = data.hl.filter(v => !(v.sec === loc.sec && v.row === loc.row && (v.col === loc.col || v.col === '*'))); msg = '🖍 형광펜'; }
-    eraseHover(null);
+    clearSel(); eraseHover(null);
     await saveCustomer(); applyAll(); renderBar();
-    toast(`🧽 ${msg}을 지웠습니다 (Ctrl+Z 로 되돌리기)`);
+    toast(`🗑 ${msg}을 지웠습니다 (Ctrl+Z 로 되돌리기)`);
   }
+  async function eraseAt(cell, loc, x, y) {
+    const el = eraseHit(cell, x, y);
+    if (!el) { toast('🧽 지울 뱃지·사선·원·형광펜을 직접 눌러 주세요'); return; }
+    await deleteObj(objKey(el), loc);
+  }
+  // ▣ 선택 — 표시를 누르면 파란 테두리, Delete·Backspace 또는 오른쪽 클릭으로 삭제, Esc 로 선택 해제
+  let sel = null;   // { cell, loc, key }
+  function selOutline(el, on) {
+    if (!el) return;
+    const list = el.hasAttribute(HL) ? Array.from(el.children) : [el];
+    list.forEach(n => { n.style.outline = on ? '2.5px solid #6366F1' : ''; n.style.outlineOffset = on ? '2px' : ''; n.style.borderRadius = on && n.tagName.toLowerCase() === 'svg' ? '6px' : n.style.borderRadius; });
+  }
+  function selRepaint() { if (sel) selOutline(objFind(sel.cell, sel.key), true); }
+  function clearSel() { if (!sel) return; selOutline(objFind(sel.cell, sel.key), false); sel = null; }
+  function selectObj(el, cell, loc) {
+    clearSel();
+    sel = { cell, loc, key: objKey(el) };
+    selRepaint();
+    toast('▣ 선택됨 — Delete·Backspace 또는 오른쪽 클릭으로 삭제 · Esc 로 해제');
+  }
+  document.addEventListener('keydown', ev => {
+    if (!sel || !alive()) return;
+    const t = ev.composedPath ? ev.composedPath()[0] : ev.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''))) return;
+    if (ev.key === 'Delete' || ev.key === 'Backspace') { ev.preventDefault(); ev.stopPropagation(); const s0 = sel; deleteObj(s0.key, s0.loc); }
+    else if (ev.key === 'Escape') { clearSel(); }
+  }, true);
+  // 뱃지를 두 번 누르면 글자·색 고치기 창
+  document.addEventListener('dblclick', ev => {
+    if (!enabled || !cid || !alive()) return;
+    const el = ev.target && ev.target.closest && ev.target.closest('[' + BD + ']:not([' + BD + '="auto"])');
+    if (!el) return;
+    ev.preventDefault(); ev.stopPropagation();
+    openPop(ev.clientX, ev.clientY, { kind: 'badge', idx: Number(el.getAttribute(BD)) });
+  }, true);
   // 지우기 모드에서 마우스를 올린 표시를 빨간 점선으로 미리 보여 줌
   let erHov = null;
   function eraseHover(el) {
@@ -1911,7 +1976,11 @@
     const b = data.badges[d.idx];
     if (d.ghost) d.ghost.remove();
     if (!b) return;
-    if (!d.moved) { openPop(ev.clientX, ev.clientY, { kind: 'badge', idx: d.idx }); return; }   // 한 번 누르면 수정·삭제 창
+    if (!d.moved) {   // 한 번 누르면 선택 (두 번 누르면 수정 창)
+      const cell = d.el.closest('td,th'); const loc = cell && locate(cell);
+      if (loc) selectObj(d.el, cell, loc);
+      return;
+    }
     const under = document.elementFromPoint(ev.clientX, ev.clientY);
     const cell = under && under.closest && under.closest('td,th');
     const loc = cell && cell.closest('table') ? locate(cell) : null;
@@ -2188,6 +2257,9 @@
     if (!enabled || !cid) return;
     const cell = ev.target && ev.target.closest && ev.target.closest('td,th');
     if (!cell || !cell.closest('table')) return;
+    // 넣은 표시(뱃지·사선·원·형광펜) 위 오른쪽 클릭 → 바로 삭제
+    const hitObj = eraseHit(cell, ev.clientX, ev.clientY, { pad: 2 });
+    if (hitObj) { const loc = locate(cell); if (loc) { ev.preventDefault(); ev.stopPropagation(); deleteObj(objKey(hitObj), loc); return; } }
     const tr0 = cell.closest('tr'); const first0 = tr0 && Array.prototype.find.call(tr0.children, c => c.tagName === 'TH');
     const rowName = first0 ? first0.textContent.replace(/\s+/g, '') : '';
     if (/^(계약자\/피보험자|피보험자|계약자)$/.test(rowName) || cell.getAttribute('aria-roledescription') === 'sortable') {
