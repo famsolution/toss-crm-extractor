@@ -42,6 +42,8 @@
   let applying = false;
   const editedNodes = new Map();      // cell → [{node, orig}]
   let lastOrderSig = '';
+  let bdlHide = false;   // 🏷 뱃지 고르기 창을 ✕ 로 닫았는지 (뱃지 도구를 다시 고르면 다시 뜸)
+
   let replaying = false;
   let orderReady = false;             // 이 고객 화면에서 저장분 불러오기 + 순서 맞추기가 끝났는지
   let userTouchAt = 0;                // 사용자가 보험 머리칸을 직접 잡은 시각 (끌기·키보드)
@@ -1603,6 +1605,11 @@
       .sw.sel{box-shadow:0 0 0 2px #fff,0 0 0 4px #6366F1}
       .hint{font-size:12px;color:#4B5163;line-height:1.6;background:linear-gradient(180deg,#F7F7FF,#F3F4FB);border-radius:12px;padding:9px 11px;box-shadow:inset 0 0 0 1px #E8E9F7}
       .hr{height:1px;background:#EEF0F4;margin:0 -2px}
+      .bdl{position:absolute;right:calc(100% + 12px);top:0;width:262px;background:rgba(255,255,255,.97);backdrop-filter:blur(14px);border-radius:16px;padding:11px 12px 12px;display:flex;flex-direction:column;gap:9px;
+        box-shadow:0 1px 2px rgba(17,24,39,.05),0 16px 40px rgba(17,24,39,.2),inset 0 0 0 1px rgba(17,24,39,.06);animation:pin .16s ease}
+      .bdh{display:flex;align-items:center;justify-content:space-between;font-size:13px;color:#1F2330}
+      .bdh .x{border:0;background:transparent;color:#9CA3AF;font-size:13px;width:24px;height:24px;border-radius:8px}
+      .bdh .x:hover{background:#F1F2F7;color:#4B5163}
       .strip{position:absolute;right:0;bottom:calc(100% + 8px);animation:pin .16s ease}
       .tools{display:flex;gap:4px;padding:5px;background:rgba(255,255,255,.96);backdrop-filter:blur(14px);border-radius:16px;box-shadow:0 1px 2px rgba(17,24,39,.05),0 12px 32px rgba(17,24,39,.18),inset 0 0 0 1px rgba(17,24,39,.06)}
       .top{display:flex;gap:8px;align-items:center}
@@ -1661,14 +1668,16 @@
             <button data-a="mode-erase" class="${mode === 'erase' ? 'sel' : ''}"><i>🧽</i>지우기</button>
           </div>
         </div>` : ''}
+        ${enabled && mode === 'badge' && !bdlHide ? `<div class="bdl">
+          <div class="bdh"><b>🏷 뱃지</b><button class="x" data-a="bdl-x" title="닫기">✕</button></div>
+          <div class="r bds">${['s-keep', 's-warn', 's-check', 's-care', 'rec', 'note', 'end'].map(k => BADGES.find(b => b.k === k)).map(b => `<button class="bdg ${curBadge === b.k ? 'sel' : ''}" data-a="bd-${b.k}" style="background:${b.bg};color:${b.fg};box-shadow:inset 0 0 0 1px ${b.bd}">${b.t}</button>`).join('')}</div>
+          <input class="bt" maxlength="12" placeholder="직접 쓰기 (비우면 '${badgeStyle(curBadge).t}')" value="${customBadge.replace(/"/g, '&quot;')}">
+          <div class="tip">칸 누르면 붙이기 · 끌면 옮기기<br>뱃지 누르면 선택 → <b>Del</b> 삭제 · 두 번 누르면 수정</div>
+        </div>` : ''}
         <div class="top">${enabled && !taOpen ? '<button class="ta" data-a="ta" title="눌러서 경고 상품 보기">TA</button>' : ''}${enabled && taOpen ? `<button class="wb" data-a="warnleft" ${warnShownN ? '' : 'disabled'} title="화면에 보이는 경고 상품 ${warnShownN}개 — 누르면 표 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 (Ctrl+Z 로 되돌리기)">⚠ 경고 상품 <b>${warnShownN}개</b></button>` : ''}
         ${enabled ? `<button class="an ${/^(badge|strike|circle|erase)$/.test(mode) ? 'sel' : ''}" data-a="analysis" title="1차 상담 도구 — 유지·경고·확인·주의 뱃지, 보험료 사선">📊 1차 상담</button>` : ''}${enabled ? '<button class="ws" data-a="wsettings" title="경고 조건 설정 (추가·수정·삭제)">⚙</button>' : ''}<button class="fab ${mode ? 'on' : ''} ${!enabled ? 'off' : ''}" data-a="toggle"><i>${fabIcon}</i>${fabLabel}</button></div>
         ${barOpen ? `<div class="p">
           ${enabled ? `
-          ${mode === 'badge' ? `
-          <div class="r bds">${['s-keep', 's-warn', 's-check', 's-care', 'rec', 'note', 'end'].map(k => BADGES.find(b => b.k === k)).map(b => `<button class="bdg ${curBadge === b.k ? 'sel' : ''}" data-a="bd-${b.k}" style="background:${b.bg};color:${b.fg};box-shadow:inset 0 0 0 1px ${b.bd}">${b.t}</button>`).join('')}</div>
-          <input class="bt" maxlength="12" placeholder="직접 쓰기 (비우면 '${badgeStyle(curBadge).t}')" value="${customBadge.replace(/"/g, '&quot;')}">
-          <div class="tip">칸 누르면 붙이기 · 끌면 옮기기<br>뱃지 누르면 선택 → <b>Del</b> 삭제 · 두 번 누르면 수정</div>` : ''}
           ${mode === 'hl' ? `
           <div class="r">${COLORS.map(c => `<button class="sw ${curColor === c.k ? 'sel' : ''}" data-a="c-${c.k}" title="${c.name}" style="background:${c.bg}"></button>`).join('')}
             <button data-a="c-x" class="sw er ${curColor === 'x' ? 'sel' : ''}" title="지우개 — 누른 칸의 색 지우기">🧽</button></div>
@@ -1707,11 +1716,12 @@
     const a = e.currentTarget.dataset.a;
     if (a === 'toggle') { barOpen = !barOpen; renderBar(); return; }
     if (a === 'more') { moreOpen = !moreOpen; renderBar(); return; }
+    if (a === 'bdl-x') { bdlHide = true; renderBar(); return; }
     if (a === 'ta') { taOpen = true; renderBar(); return; }
     if (a === 'warnleft') { warnLeft(); return; }
     if (a === 'warnside') { warnSide = warnSide === 'R' ? 'L' : 'R'; try { chrome.storage.local.set({ anno_warn_side: warnSide }); } catch (x) {} renderBar(); toast(`⚠ 경고 보험을 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 — '⚠ 경고 상품'을 누르세요`); return; }
     if (a === 'wsettings') { openWarnSettings(); return; }
-    if (a === 'analysis') { mode = 'badge'; closeEditor(); barOpen = true; applyAll(); renderBar(); toast('📊 1차 상담 — 경고 상품을 오른쪽으로 모읍니다 · 뱃지(유지·경고·확인·주의)를 고르고 칸을 누르세요'); setTimeout(() => warnLeft('R'), 300); return; }
+    if (a === 'analysis') { mode = 'badge'; bdlHide = false; closeEditor(); barOpen = true; applyAll(); renderBar(); toast('📊 1차 상담 — 경고 상품을 오른쪽으로 모읍니다 · 뱃지(유지·경고·확인·주의)를 고르고 칸을 누르세요'); setTimeout(() => warnLeft('R'), 300); return; }
     if (a === 'warn') { warnOn = !warnOn; try { chrome.storage.local.set({ anno_warn: warnOn }); } catch (x) {} applyAll(); renderBar(); return; }
     if (a === 'diffleft') { diffLeft = !diffLeft; try { chrome.storage.local.set({ anno_diff_left: diffLeft }); } catch (x) {} renderBar(); if (diffLeft) { autoFixes = 0; replayOrder(); } return; }
     if (a === 'dv-all' || a === 'dv-hide' || a === 'dv-only') {
@@ -1726,7 +1736,7 @@
     if (a === 'nums') { numsOn = !numsOn; try { chrome.storage.local.set({ anno_nums: numsOn }); } catch (x) {} numRoot && (numRoot.__sig = ''); drawNums(); renderBar(); return; }
     if (a === 'mode-hl') { mode = 'hl'; applyAll(); }
     else if (a === 'mode-edit') { mode = 'edit'; applyAll(); }
-    else if (a === 'mode-badge') { mode = 'badge'; closeEditor(); applyAll(); }
+    else if (a === 'mode-badge') { mode = 'badge'; bdlHide = false; closeEditor(); applyAll(); }
     else if (a === 'mode-strike') { mode = 'strike'; closeEditor(); applyAll(); }
     else if (a === 'mode-circle') { mode = 'circle'; closeEditor(); applyAll(); }
     else if (a === 'mode-erase') { mode = 'erase'; closeEditor(); applyAll(); }
