@@ -546,30 +546,44 @@
     }
     const slot = cell.__bdSlot;
     let left;
-    if (auto && slot.a + w > W - 2) {
-      // 오른쪽 남은 자리에 맞춰 뱃지를 줄임 (너무 작아지면 아래 줄로)
-      const room = W - 2 - slot.a;
-      const k0 = room / w;
-      if (k0 >= 0.55) {
-        const fs = parseFloat(el.style.fontSize) || 12;
-        el.style.fontSize = Math.max(9, fs * k0 * 0.97).toFixed(1) + 'px';
-        el.style.paddingLeft = el.style.paddingRight = Math.max(3, h * 0.38 * k0).toFixed(1) + 'px';
-        el.style.height = Math.max(14, h * Math.max(0.78, k0)).toFixed(1) + 'px';
-        const w2 = el.offsetWidth;
-        if (slot.a + w2 <= W - 1) { el.style.left = Math.round(slot.a) + 'px'; slot.a += w2 + 4; return; }
-        el.style.fontSize = fs + 'px'; el.style.height = h + 'px'; el.style.paddingLeft = el.style.paddingRight = Math.round(h * 0.38) + 'px';
-      }
-      // 자동 뱃지가 글자 옆에 안 들어가면 글자 바로 아래에 (글자를 가리지 않게)
-      const box = cell.getBoundingClientRect(); const k = box.width ? cell.offsetWidth / box.width : 1;
-      let bottom = 0, start = W;
-      textNodes(cell).forEach(n => { const r = document.createRange(); r.selectNodeContents(n); Array.prototype.forEach.call(r.getClientRects(), q => { if (q.width > 0) { bottom = Math.max(bottom, (q.bottom - box.top) * k - cell.clientTop); start = Math.min(start, (q.left - box.left) * k - cell.clientLeft); } }); });
-      el.style.top = Math.round(bottom + 1) + 'px'; el.style.transform = 'none';
-      el.style.left = Math.round(Math.max(2, Math.min(W - w - 2, start))) + 'px';
-      return;
-    }
+    if (auto) { (cell.__autoBd || (cell.__autoBd = [])).push({ el, h, fs: parseFloat(el.style.fontSize) || 12 }); autoCells.add(cell); return; }   // 자동 뱃지는 칸별로 모아서 한 줄에 맞춤
     if (b.pos === 'r') { left = slot.r - w; slot.r = left - 4; }
     else { left = slot.a; slot.a = left + w + 4; }
     el.style.left = Math.round(Math.max(2, Math.min(W - w - 2, left))) + 'px';
+  }
+  // 자동 뱃지 한 줄 맞춤 — 글자(+'경고') 뒤 남은 자리에 모두 들어가게 크기를 함께 줄인다 (아래로 내려가지 않음)
+  const autoCells = new Set();
+  function layoutAuto(cell) {
+    const list = cell.__autoBd || []; cell.__autoBd = null; if (!list.length) return;
+    const W = cell.clientWidth, H = cell.clientHeight; const start = cell.__bdSlot ? cell.__bdSlot.a : badgeTextEnd(cell) + 6;
+    const room = Math.max(20, W - 3 - start);
+    const size = (x, fs, hh) => {
+      x.el.style.fontSize = Math.max(7, fs).toFixed(1) + 'px';
+      x.el.style.height = Math.max(12, hh).toFixed(1) + 'px';
+      x.el.style.paddingLeft = x.el.style.paddingRight = Math.max(2, hh * 0.36).toFixed(1) + 'px';
+      x.el.style.borderRadius = Math.max(4, hh * 0.32).toFixed(1) + 'px';
+    };
+    // ① 한 줄로 나란히 — 남은 폭에 맞춰 함께 줄임
+    const total = () => list.reduce((a, x) => a + x.el.offsetWidth, 0) + 4 * (list.length - 1);
+    let k = 1;
+    for (let i = 0; i < 5 && total() > room; i++) { k *= room / total() * 0.98; list.forEach(x => size(x, x.fs * k, x.h * Math.max(0.7, k))); }
+    const fsRow = Math.min(...list.map(x => parseFloat(x.el.style.fontSize)));
+    // ② 2개 이상이고 한 줄이면 글자가 너무 작아질 때 — 오른쪽에 위아래로 쌓기 (칸 높이를 나눠 씀)
+    if (list.length > 1 && fsRow < 10.5) {
+      const hh = Math.max(12, (H - 4 - 2 * (list.length - 1)) / list.length);
+      const fs0 = list.map(x => Math.min(x.fs, hh * 0.66));
+      list.forEach((x, i) => { size(x, fs0[i], hh); const w = x.el.offsetWidth; if (w > room) size(x, fs0[i] * room / w * 0.98, hh); });
+      const fsCol = Math.min(...list.map(x => parseFloat(x.el.style.fontSize)));
+      if (fsCol > fsRow) {
+        const top0 = (H - (hh * list.length + 2 * (list.length - 1))) / 2;
+        list.forEach((x, i) => { x.el.style.transform = 'none'; x.el.style.top = (top0 + i * (hh + 2)).toFixed(1) + 'px'; x.el.style.left = Math.round(start) + 'px'; });
+        return;
+      }
+      k = 1; list.forEach(x => size(x, x.fs, x.h));
+      for (let i = 0; i < 5 && total() > room; i++) { k *= room / total() * 0.98; list.forEach(x => size(x, x.fs * k, x.h * Math.max(0.7, k))); }
+    }
+    let x0 = start;
+    list.forEach(x => { x.el.style.left = Math.round(x0) + 'px'; x0 += x.el.offsetWidth + 4; });
   }
   // 칸 안 글자의 오른쪽 끝(칸 기준 px)
   function badgeTextEnd(cell) {
@@ -683,6 +697,7 @@
       });
       drawAll();
       badgeQ.forEach(([c, b, bi]) => drawBadge(c, b, bi));
+      autoCells.forEach(layoutAuto); autoCells.clear();
     } finally { setTimeout(() => { applying = false; }, 0); }
     setTimeout(syncWarnCount, 0);
     if (painted.size && document.querySelector('[role="dialog"]')) { setTimeout(scheduleRedraw, 400); setTimeout(scheduleRedraw, 1200); }
