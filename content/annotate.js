@@ -210,7 +210,7 @@
     { id: 'ci', on: true, name: 'CI 특약', conds: [{ f: 'cov', op: 'has', v: 'CI' }], show: 'badge', at: ['name'], text: '⚠ CI', color: 'warn', count: true, numTag: 'CI' },
     { id: 'drv', on: true, name: '운전자·화재 보험료', conds: [{ f: 'name', op: 'has', v: '운전자, 화재' }, { f: 'prem', op: 'ge', v: '15000' }], show: 'line', at: ['prem'] },
     { id: 'new100', on: true, name: '고액 신규 계약', conds: [{ f: 'prem', op: 'ge', v: '100000' }, { f: 'age', op: 'le', v: '3' }], show: 'line', at: ['prem', 'age'] },
-    { id: 'x3', on: true, name: '갱신 인상 안내', conds: [{ f: 'renew', op: 'has', v: '갱신형 보험' }, { f: 'name', op: 'not', v: '실손' }], show: 'badge', at: ['prem'], text: '최대 3배 인상 예정', color: 'warn', count: false },
+    { id: 'x3', on: true, name: '갱신 인상 안내', conds: [{ f: 'renew', op: 'has', v: '갱신형 보험' }, { f: 'name', op: 'not', v: '실손' }], show: 'badge', at: ['prem'], text: '최대 3배 인상 예정', color: 'warn', count: false, big: true },
     { id: 'conv', on: true, name: '계약 전환 안내', conds: [{ f: 'name', op: 'has', v: '305, 315, 325, 335, 345, 355' }], show: 'badge', at: ['name'], text: '계약 전환 안내 확인 필요', color: 'warn', count: true },
     { id: 'yrs', on: true, name: '100세 기준 납입 연수 (갱신형 보험)', conds: [{ f: 'renew', op: 'has', v: '갱신형 보험' }, { f: 'who', op: 'is', v: '본인' }], show: 'badge', at: ['payYears'], text: '{100-나이}년 납입', color: 'care', count: false, big: true },
     { id: 'yrs2', on: true, name: '100세 기준 납입 연수 (갱신형 특약)', conds: [{ f: 'renew', op: 'has', v: '갱신형 특약' }, { f: 'who', op: 'is', v: '본인' }], show: 'badge', at: ['payYears'], text: '{100-나이}년납 특약', color: 'care', count: false, big: true }
@@ -221,6 +221,7 @@
       wRules = v.anno_wrules;
       // 예전 '100세 기준 납입 연수'(갱신형 보험·특약 함께)를 보험용으로 바꿈 — 특약은 새 조건('N년납 특약')이 맡음
       const old = wRules.find(r => r.id === 'yrs' && (r.conds || []).some(c => c.f === 'renew' && c.op === 'has' && nsp(c.v) === '갱신형'));
+      const x3 = wRules.find(r => r.id === 'x3'); if (x3 && x3.big === undefined) { x3.big = true; saveWRules(); }   // '최대 3배 인상 예정' 크게
       if (old) { const fresh = DEFAULT_WRULES.find(d => d.id === 'yrs'); old.conds = JSON.parse(JSON.stringify(fresh.conds)); old.name = fresh.name; saveWRules(); }
       // 업데이트로 새로 생긴 기본 조건은 한 번만 더해 줌 (지운 기본 조건은 되살리지 않음)
       const seen = Array.isArray(v.anno_wdefs) ? v.anno_wdefs : wRules.map(r => r.id);
@@ -1683,6 +1684,7 @@
         ${r.show === 'badge' ? `<div class="bd"><input class="bt" value="${escH(r.text)}" placeholder="뱃지 글자 (예: 최대 3배 인상 예정)">
           <div class="r">${BADGES.map(b => `<button class="bc ${r.color === b.k ? 'sel' : ''}" data-w="col-${b.k}" style="background:${b.bg};color:${b.fg};box-shadow:inset 0 0 0 1px ${b.bd}">${b.t}색</button>`).join('')}</div>
           <button class="tgl ${r.count ? 'sel' : ''}" data-w="count"><s></s>경고 상품 개수에 넣기</button>
+          <button class="tgl ${r.big ? 'sel' : ''}" data-w="big"><s></s>크게 보이기</button>
           <small class="hint">글자에 <b>{100-나이}</b> 를 쓰면 '100 − 보험나이' 숫자로 바뀌어요</small></div>` : ''}
         <label>표시할 곳</label>
         <div class="r">${WF.filter(F => F.k !== 'cov' && F.k !== 'who').map(F => `<button class="chip ${(r.at || []).includes(F.k) ? 'sel' : ''}" data-w="at-${F.k}">${F.t.replace(/\(.*\)/, '')}</button>`).join('')}</div>
@@ -1766,6 +1768,7 @@
     else if (a === 'show-badge') { r.show = 'badge'; if (!r.text) r.text = r.name || '확인 필요'; if (!r.color) r.color = 'warn'; }
     else if (a.startsWith('col-')) r.color = a.slice(4);
     else if (a === 'count') r.count = !r.count;
+    else if (a === 'big') r.big = !r.big;
     else if (a.startsWith('at-')) { const k = a.slice(3); r.at = (r.at || []).includes(k) ? r.at.filter(x => x !== k) : (r.at || []).concat(k); }
     else if (a === 'save') {
       const err = !r.conds.length ? '조건을 하나 이상 넣어 주세요'
