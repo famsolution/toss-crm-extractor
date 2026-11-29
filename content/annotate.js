@@ -1433,7 +1433,8 @@
   // 경고 보험을 모을 쪽 — 'L' 왼쪽(기본) / 'R' 오른쪽
   let warnSide = 'L';
   try { chrome.storage.local.get(['anno_warn_side'], v => { if (v && v.anno_warn_side === 'R') { warnSide = 'R'; renderBar(); } }); } catch (e) {}
-  async function warnLeft() {
+  async function warnLeft(sideOverride) {
+    const side = sideOverride || warnSide;
     const cur = currentOrder();
     if (!cur.length) { toast('⚠ 표가 아직 다 그려지지 않았습니다 — 잠시 뒤 다시 눌러 주세요'); return; }
     const vw = visibleWarnKeys();
@@ -1442,8 +1443,8 @@
     const w = cur.filter(k => vw.has(k)).map((k, i) => [k, orderKeys.get(k) || 9, i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(x => x[0]);
     if (!w.length) { toast('이 고객은 경고가 붙은 보험이 없습니다'); return; }
     const rest = cur.filter(k => !vw.has(k));
-    const target = warnSide === 'R' ? rest.concat(w) : w.concat(rest);
-    const sideT = warnSide === 'R' ? '오른쪽' : '왼쪽';
+    const target = side === 'R' ? rest.concat(w) : w.concat(rest);
+    const sideT = side === 'R' ? '오른쪽' : '왼쪽';
     if (target.join(',') === cur.join(',')) { toast(`⚠ 경고 보험 ${w.length}개가 이미 ${sideT}에 모여 있습니다`); return; }
     numBusy = true; replaying = true; numRoot && (numRoot.__sig = ''); drawNums();
     let ok = false;
@@ -1632,7 +1633,7 @@
     if (a === 'warnleft') { warnLeft(); return; }
     if (a === 'warnside') { warnSide = warnSide === 'R' ? 'L' : 'R'; try { chrome.storage.local.set({ anno_warn_side: warnSide }); } catch (x) {} renderBar(); toast(`⚠ 경고 보험을 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 — '⚠ 경고 상품'을 누르세요`); return; }
     if (a === 'wsettings') { openWarnSettings(); return; }
-    if (a === 'analysis') { mode = 'badge'; closeEditor(); barOpen = true; applyAll(); renderBar(); toast('📊 1차 상담 — 뱃지(유지·경고·확인·주의)를 고르고 칸을 누르세요 · ⟋ 사선은 보험료 칸에'); return; }
+    if (a === 'analysis') { mode = 'badge'; closeEditor(); barOpen = true; applyAll(); renderBar(); toast('📊 1차 상담 — 경고 상품을 오른쪽으로 모읍니다 · 뱃지(유지·경고·확인·주의)를 고르고 칸을 누르세요'); setTimeout(() => warnLeft('R'), 300); return; }
     if (a === 'warn') { warnOn = !warnOn; try { chrome.storage.local.set({ anno_warn: warnOn }); } catch (x) {} applyAll(); renderBar(); return; }
     if (a === 'diffleft') { diffLeft = !diffLeft; try { chrome.storage.local.set({ anno_diff_left: diffLeft }); } catch (x) {} renderBar(); if (diffLeft) { autoFixes = 0; replayOrder(); } return; }
     if (a === 'dv-all' || a === 'dv-hide' || a === 'dv-only') {
