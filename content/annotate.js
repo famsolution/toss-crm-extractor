@@ -1515,6 +1515,8 @@
       .hr{height:1px;background:#EEF0F4;margin:0 -2px}
       .tools{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}
       .top{display:flex;gap:8px;align-items:center}
+      .an{border:0;height:38px;padding:0 14px;border-radius:99px;font-weight:800;font-size:13px;color:#1F2937;background:#fff;cursor:pointer;white-space:nowrap;box-shadow:0 1px 2px rgba(17,24,39,.06),0 8px 22px rgba(17,24,39,.14),inset 0 0 0 1.5px #D1D5DB;margin-left:-4px}
+      .an:hover,.an.sel{background:#1F2937;color:#fff;box-shadow:0 8px 22px rgba(17,24,39,.3)}
       .wside{border:0;height:38px;padding:0 12px;border-radius:99px;font-weight:800;font-size:12.5px;color:#E11D2E;background:#fff;cursor:pointer;white-space:nowrap;box-shadow:0 1px 2px rgba(17,24,39,.06),0 8px 22px rgba(225,29,46,.18),inset 0 0 0 1.5px #FCA5A5;margin-left:-4px}
       .wside:hover{background:#FEF2F2}
       .ws{border:0;width:38px;height:38px;border-radius:50%;font-size:17px;background:rgba(255,255,255,.95);color:#4B5163;cursor:pointer;box-shadow:0 1px 2px rgba(17,24,39,.06),0 8px 24px rgba(17,24,39,.14),inset 0 0 0 1px rgba(17,24,39,.08);margin-left:-4px}
@@ -1556,7 +1558,7 @@
     </style>
       <div class="w">
         <div class="top">${enabled ? `<button class="wb" data-a="warnleft" ${warnShownN ? '' : 'disabled'} title="화면에 보이는 경고 상품 ${warnShownN}개 — 누르면 표 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 (Ctrl+Z 로 되돌리기)">⚠ 경고 상품 <b>${warnShownN}개</b></button><button class="wside" data-a="warnside" title="모을 쪽 바꾸기 — 지금: ${warnSide === 'R' ? '오른쪽' : '왼쪽'}">${warnSide === 'R' ? '오른쪽 ▶' : '◀ 왼쪽'}</button>` : ''}
-        ${enabled ? '<button class="ws" data-a="wsettings" title="경고 조건 설정 (추가·수정·삭제)">⚙</button>' : ''}<button class="fab ${mode ? 'on' : ''} ${!enabled ? 'off' : ''}" data-a="toggle"><i>${fabIcon}</i>${fabLabel}</button></div>
+        ${enabled ? `<button class="an ${mode === 'badge' || mode === 'strike' ? 'sel' : ''}" data-a="analysis" title="보장분석 도구 — 유지·경고·확인·주의 뱃지, 보험료 사선">📊 보장분석</button>` : ''}${enabled ? '<button class="ws" data-a="wsettings" title="경고 조건 설정 (추가·수정·삭제)">⚙</button>' : ''}<button class="fab ${mode ? 'on' : ''} ${!enabled ? 'off' : ''}" data-a="toggle"><i>${fabIcon}</i>${fabLabel}</button></div>
         ${barOpen ? `<div class="p">
           ${enabled ? `
           <div class="tools">
@@ -1567,7 +1569,7 @@
             <button data-a="mode-strike" class="${mode === 'strike' ? 'sel' : ''}"><i style="color:#EF4444;font-weight:900">⟋</i>사선</button>
           </div>
           ${mode === 'badge' ? `
-          <div class="r bds">${BADGES.filter(b => /^s-/.test(b.k) || b.k === 'rec' || b.k === 'end' || b.k === 'note').map(b => `<button class="bdg ${curBadge === b.k ? 'sel' : ''}" data-a="bd-${b.k}" style="background:${b.bg};color:${b.fg};box-shadow:inset 0 0 0 1px ${b.bd}">${b.t}</button>`).join('')}</div>
+          <div class="r bds">${['s-keep', 's-warn', 's-check', 's-care', 'rec', 'note', 'end'].map(k => BADGES.find(b => b.k === k)).map(b => `<button class="bdg ${curBadge === b.k ? 'sel' : ''}" data-a="bd-${b.k}" style="background:${b.bg};color:${b.fg};box-shadow:inset 0 0 0 1px ${b.bd}">${b.t}</button>`).join('')}</div>
           <input class="bt" maxlength="12" placeholder="직접 쓰기 (비우면 '${badgeStyle(curBadge).t}')" value="${customBadge.replace(/"/g, '&quot;')}">
           <div class="tip">칸 누르면 붙이기 · 끌면 옮기기<br>붙은 뱃지를 누르면 수정·삭제</div>` : ''}
           ${mode === 'hl' ? `
@@ -1609,6 +1611,7 @@
     if (a === 'warnleft') { warnLeft(); return; }
     if (a === 'warnside') { warnSide = warnSide === 'R' ? 'L' : 'R'; try { chrome.storage.local.set({ anno_warn_side: warnSide }); } catch (x) {} renderBar(); toast(`⚠ 경고 보험을 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 — '⚠ 경고 상품'을 누르세요`); return; }
     if (a === 'wsettings') { openWarnSettings(); return; }
+    if (a === 'analysis') { mode = 'badge'; closeEditor(); barOpen = true; applyAll(); renderBar(); toast('📊 보장분석 — 뱃지(유지·경고·확인·주의)를 고르고 칸을 누르세요 · ⟋ 사선은 보험료 칸에'); return; }
     if (a === 'warn') { warnOn = !warnOn; try { chrome.storage.local.set({ anno_warn: warnOn }); } catch (x) {} applyAll(); renderBar(); return; }
     if (a === 'diffleft') { diffLeft = !diffLeft; try { chrome.storage.local.set({ anno_diff_left: diffLeft }); } catch (x) {} renderBar(); if (diffLeft) { autoFixes = 0; replayOrder(); } return; }
     if (a === 'dv-all' || a === 'dv-hide' || a === 'dv-only') {
