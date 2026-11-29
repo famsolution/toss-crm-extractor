@@ -42,6 +42,7 @@
   let applying = false;
   const editedNodes = new Map();      // cell → [{node, orig}]
   let lastOrderSig = '';
+  let curGhost = null, ghostXY = null;   // 🏷 커서를 따라다니는 반투명 뱃지
   let bdlHide = false;   // 🏷 뱃지 고르기 창을 ✕ 로 닫았는지 (뱃지 도구를 다시 고르면 다시 뜸)
 
   let replaying = false;
@@ -567,6 +568,7 @@
       // 1차 상담 중에는 TA(자동 경고) 표시를 반투명으로 — 그 위에 뱃지·사선을 새로 올림
       + 'html[data-tce-consult] .tce-warn,html[data-tce-consult] .tce-warn-t,html[data-tce-consult] [data-tce-bd="auto"]{opacity:.28!important;animation:none!important}'
       + 'html[data-sdh-capturing] .tce-warn{animation:none!important}'
+      + 'html[data-sdh-capturing] [data-tce-ghost]{display:none!important}'
       + 'html[data-sdh-capturing]:not([data-tce-consult]) .tce-warn{opacity:1!important}';
     (document.head || document.documentElement).appendChild(st);
   })();
@@ -1711,6 +1713,7 @@
     barRoot.querySelectorAll('[data-a]').forEach(b => b.addEventListener('click', onBar));
     const bt = barRoot.querySelector('.bt');
     if (bt) { bt.addEventListener('input', () => { customBadge = bt.value; }); bt.addEventListener('keydown', ev => ev.stopPropagation()); }
+    cursorGhost(ghostXY && ghostXY[0], ghostXY && ghostXY[1]);
   }
   async function onBar(e) {
     const a = e.currentTarget.dataset.a;
@@ -1900,6 +1903,32 @@
     if (ev.key === 'Delete' || ev.key === 'Backspace') { ev.preventDefault(); ev.stopPropagation(); const s0 = sel; deleteObj(s0.key, s0.loc); }
     else if (ev.key === 'Escape') { clearSel(); }
   }, true);
+  // 🏷 뱃지 도구일 때 마우스 커서에 고른 뱃지를 반투명하게 따라다니게
+  function cursorGhost(x, y) {
+    const show = enabled && mode === 'badge' && cid && alive() && !bdDrag && x != null;
+    if (!show) { if (curGhost) { curGhost.remove(); curGhost = null; } return; }
+    const st = badgeStyle(curBadge), t = customBadge.trim() || st.t;
+    if (!curGhost || !curGhost.isConnected) {
+      curGhost = document.createElement('div');
+      curGhost.setAttribute('data-tce-ui', '1'); curGhost.setAttribute('data-tce-ghost', ''); curGhost.setAttribute('aria-hidden', 'true');
+      document.documentElement.appendChild(curGhost);
+    }
+    const sig = curBadge + '|' + t;
+    if (curGhost.__sig !== sig) {
+      curGhost.__sig = sig; curGhost.textContent = t;
+      curGhost.style.cssText = `position:fixed;left:0;top:0;z-index:2147483646;pointer-events:none;opacity:.55;height:24px;box-sizing:border-box;display:flex;align-items:center;padding:0 9px;border-radius:8px;`
+        + `background:${st.bg};color:${st.fg};box-shadow:inset 0 0 0 1px ${st.bd},0 4px 12px rgba(17,24,39,.18);font:700 12.5px/1 "Pretendard","Toss Product Sans",-apple-system,"Malgun Gothic",sans-serif;white-space:nowrap;letter-spacing:-.2px;user-select:none;`;
+    }
+    curGhost.style.transform = `translate(${Math.round(x + 14)}px,${Math.round(y + 12)}px)`;
+  }
+  document.addEventListener('pointermove', ev => {
+    if (!(enabled && mode === 'badge') && !curGhost) return;
+    const overUI = ev.composedPath && ev.composedPath().some(n => n === barHost || n === popHost || (n && n.hasAttribute && n.hasAttribute('data-tce-ui') && !n.hasAttribute('data-tce-ghost')));
+    ghostXY = overUI ? null : [ev.clientX, ev.clientY];
+    cursorGhost(ghostXY && ghostXY[0], ghostXY && ghostXY[1]);
+  }, true);
+  document.documentElement.addEventListener('mouseleave', () => { ghostXY = null; cursorGhost(null); });
+  window.addEventListener('blur', () => cursorGhost(null));
   // 뱃지를 두 번 누르면 글자·색 고치기 창
   document.addEventListener('dblclick', ev => {
     if (!enabled || !cid || !alive()) return;
