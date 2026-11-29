@@ -57,7 +57,30 @@
     data = (res && res.ok && res.data) || { hl: [], edits: [], order: null };
     data.hl = data.hl || []; data.edits = data.edits || []; data.badges = data.badges || []; data.strikes = data.strikes || []; data.circles = data.circles || []; data.diffOv = data.diffOv || {}; data.warnOff = data.warnOff || {};
   }
-  async function saveCustomer() { if (cid) await send({ action: 'annoSave', cid, data }); }
+  let mySaveAt = 0, myAt = 0;
+  async function saveCustomer() { if (!cid) return; mySaveAt = Date.now(); const r = await send({ action: 'annoSave', cid, data }); if (r && r.at) myAt = r.at; }
+  // 📁 폴더 동기화로 다른 PC 에서 고친 표시가 들어오면 지금 보는 고객 화면에 바로 반영
+  try {
+    chrome.storage.onChanged.addListener((ch, area) => {
+      if (area !== 'local' || !cid || !alive()) return;
+      const c = ch['anno_c_' + cid]; if (!c || !c.newValue) return;
+      if (c.newValue.at === myAt || Date.now() - mySaveAt < 1500) return;
+      clearTimeout(remoteT); remoteT = setTimeout(reloadRemote, 300);
+    });
+  } catch (e) {}
+  let remoteT = null;
+  async function reloadRemote() {
+    if (!cid || document.querySelector('[data-tce-ed]')) return;
+    const myCid = cid;
+    const res = await send({ action: 'annoLoad', cid }); if (cid !== myCid) return;
+    closeEditor(); unpaintAll(); restoreEdits();
+    data = (res && res.ok && res.data) || { hl: [], edits: [], order: null };
+    data.hl = data.hl || []; data.edits = data.edits || []; data.badges = data.badges || []; data.strikes = data.strikes || []; data.circles = data.circles || []; data.diffOv = data.diffOv || {}; data.warnOff = data.warnOff || {};
+    undo.length = 0; redo.length = 0;
+    try { await replayOrder(); lastOrderSig = currentOrder().join(','); } catch (e) {}
+    applyAll(); renderBar();
+    toast('📁 다른 PC 에서 바뀐 표시를 불러왔습니다');
+  }
   function saveRules() { try { chrome.storage.local.set({ anno_rules: rules }); } catch (e) {} }
   const redo = [];                    // 다시 실행(Ctrl+Shift+Z) 스냅샷
   function snapshot() { undo.push(JSON.stringify({ data, rules })); if (undo.length > 50) undo.shift(); redo.length = 0; renderBar(); }

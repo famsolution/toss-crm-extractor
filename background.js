@@ -243,19 +243,53 @@ async function _bgAnno(req) {
   const key = await _bgAnnoKey();
   if (req.action === 'annoLoad') {
     const st = await chrome.storage.local.get(k);
-    if (!st[k]) return { ok: true, data: null };
+    if (!st[k] || st[k].empty) return { ok: true, data: null };
     const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: _bgB64(st[k].iv) }, key, _bgB64(st[k].ct));
     return { ok: true, data: JSON.parse(new TextDecoder().decode(pt)) };
   }
-  const d = req.data || {};
-  const empty = !(d.hl && d.hl.length) && !(d.edits && d.edits.length) && !(d.order && d.order.length);
-  if (empty) { await chrome.storage.local.remove(k); return { ok: true }; }
+  const at = Date.now();
+  await _bgAnnoPut(key, k, req.data, at);
+  return { ok: true, at };
+}
+// 표시가 하나도 없으면 '비었음 + 시각' 만 남김 — 📁 폴더 동기화가 지운 것을 다른 PC 에도 반영하도록
+function _bgAnnoEmpty(d) {
+  return !Object.values(d || {}).some(v => Array.isArray(v) ? v.length : v && typeof v === 'object' ? Object.keys(v).length : !!v);
+}
+async function _bgAnnoPut(key, k, d, at) {
+  if (_bgAnnoEmpty(d)) { await chrome.storage.local.set({ [k]: { empty: 1, at } }); return; }
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(d)));
-  await chrome.storage.local.set({ [k]: { iv: _bgB64enc(iv), ct: _bgB64enc(ct), at: Date.now() } });
-  return { ok: true };
+  await chrome.storage.local.set({ [k]: { iv: _bgB64enc(iv), ct: _bgB64enc(ct), at } });
+}
+// 📁 폴더 동기화(popup/syncfolder.js)용 — 모든 고객 표시를 꺼내고/나중에 고친 것만 받아 넣음
+async function _bgAnnoSync(req) {
+  const key = await _bgAnnoKey();
+  const all = await chrome.storage.local.get(null);
+  if (req.action === 'annoExport') {
+    const recs = {};
+    for (const [k, v] of Object.entries(all)) {
+      if (!/^anno_c_\d+$/.test(k) || !v) continue;
+      let data = null;
+      if (!v.empty) { try { data = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: _bgB64(v.iv) }, key, _bgB64(v.ct)))); } catch (e) { continue; } }
+      recs[k.slice(7)] = { at: v.at || 0, data };
+    }
+    return { ok: true, recs };
+  }
+  let n = 0;
+  for (const [cid, r] of Object.entries(req.recs || {})) {
+    if (!/^\d+$/.test(cid) || !r) continue;
+    const k = 'anno_c_' + cid, cur = all[k];
+    if (cur && (cur.at || 0) >= (r.at || 0)) continue;
+    await _bgAnnoPut(key, k, r.data, r.at || Date.now()); n++;
+  }
+  return { ok: true, n };
 }
 chrome.runtime.onMessage.addListener((req, sender, sendResponse) => {
+  if (req && (req.action === 'annoExport' || req.action === 'annoImport')) {
+    if (!sender || !String(sender.url || '').startsWith(chrome.runtime.getURL(''))) return;   // 확장 화면(팝업·워크스페이스)만
+    _bgAnnoSync(req).then(sendResponse).catch(e => sendResponse({ ok: false, error: String(e && e.message || e) }));
+    return true;
+  }
   if (!req || (req.action !== 'annoLoad' && req.action !== 'annoSave')) return;
   _bgAnno(req).then(sendResponse).catch(e => sendResponse({ ok: false, error: String(e && e.message || e) }));
   return true;

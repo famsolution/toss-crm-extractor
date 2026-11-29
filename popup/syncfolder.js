@@ -18,7 +18,11 @@ const _sfEsc = x => String(x == null ? '' : x).replace(/[&<>"]/g, c => ({ '&': '
 const SF_APP = 'sangdam-helper-sync';
 const SF_KEEP = { recent: 20, days: 30, months: 12 };
 const SF_STATE_KEY = 'sf_state';          // {folder, lastSync, lastError}
-let _sfBusy = false, _sfTimer = null, _sfQuiet = false;
+let _sfBusy = false, _sfTimer = null, _sfQuiet = false, _sfAgain = false;
+const _sfAnnoIn = new Set();   // 폴더에서 받아 넣은 'anno_c_번호@시각' — 그 변경은 다시 저장하지 않음
+// 🖍 보장분석 화면 표시(고객별 뱃지·사선·원·형광펜·글자 수정·순서) — background 가 이 PC 키로 암호화해 둔 것을 꺼내고 넣음
+const _sfAnnoCall = msg => new Promise(r => { try { chrome.runtime.sendMessage(msg, x => { void chrome.runtime.lastError; r(x); }); } catch (e) { r(null); } });
+const _sfSortObj = o => { const out = {}; Object.keys(o || {}).sort().forEach(k => { out[k] = o[k]; }); return out; };
 
 // ── 폴더 핸들 보관 (IndexedDB — 확장 팝업과 큰 창이 함께 씀) ──
 function _sfDb() {
@@ -151,7 +155,7 @@ const _sfSort = (name, arr) => arr.slice().sort((x, y) => String(vaultRecId(name
 //   interactive: 사용자가 누른 경우(PIN 묻기·권한 다시 묻기 허용). 자동 실행은 조용히 건너뜀.
 async function sfSync(opt) {
   opt = opt || {};
-  if (_sfBusy) return false;
+  if (_sfBusy) { _sfAgain = true; return false; }   // 동기화 중에 들어온 변경은 끝난 뒤 한 번 더
   const h = await _sfHandle().catch(() => null);
   if (!h) return false;
   if (!vaultIsUnlocked()) { if (!opt.interactive || !(await vaultAskPin('폴더 동기화를 하려면 PIN 이 필요합니다.'))) return false; }
@@ -200,16 +204,28 @@ async function sfSync(opt) {
       meta = file.meta; key = fileKey;
       await vaultAdoptMeta(meta, key);
     }
+    // 🖍 보장분석 표시 — 고객마다 나중에 고친 쪽 (지운 것도 '비었음 + 시각' 으로 전달, 90일 지나면 정리)
+    const annoL = await _sfAnnoCall({ action: 'annoExport' });
+    if (!annoL || !annoL.ok) throw new Error('보장분석 표시를 읽지 못했습니다' + (annoL && annoL.error ? ' (' + annoL.error + ')' : ''));
+    const annoF = file && file.anno ? JSON.parse(await vaultDecryptWith(fileKey, file.anno)) : {};
+    const annoM = Object.assign({}, annoF);
+    Object.entries(annoL.recs || {}).forEach(([c, r]) => { if (!annoM[c] || (r.at || 0) > (annoM[c].at || 0)) annoM[c] = r; });
+    Object.keys(annoM).forEach(c => { if (!annoM[c].data && Date.now() - (annoM[c].at || 0) > 90 * 864e5) delete annoM[c]; });
     // 이 PC 에 반영
+    Object.entries(annoM).forEach(([c, r]) => { const l = (annoL.recs || {})[c]; if (!l || (l.at || 0) < (r.at || 0)) _sfAnnoIn.add('anno_c_' + c + '@' + (r.at || 0)); });
+    await _sfAnnoCall({ action: 'annoImport', recs: annoM });
     for (const n of VAULT_NAMES) await vaultPut(n, merged[n], { raw: true });
     const ext = {}; VAULT_EXTRA_KEYS.forEach(k => { if (extras[k] !== undefined) ext[k] = extras[k]; });
     await _sfStore(null, Object.assign({ [VAULT_TOMB_KEY]: tomb }, ext));
     // 폴더 파일에 반영 — 내용이 바뀔 때만(바뀌기 직전 파일은 백업)
     const same = file && file.meta.salt === meta.salt && VAULT_NAMES.every(n => JSON.stringify(_sfSort(n, fileData[n])) === JSON.stringify(_sfSort(n, merged[n])))
-      && JSON.stringify(file.tomb || {}) === JSON.stringify(tomb) && JSON.stringify(file.extras || {}) === JSON.stringify(ext);
+      && JSON.stringify(file.tomb || {}) === JSON.stringify(tomb) && JSON.stringify(file.extras || {}) === JSON.stringify(ext)
+      && JSON.stringify(_sfSortObj(annoF)) === JSON.stringify(_sfSortObj(annoM));
     if (!same) {
       const out = { app: SF_APP, v: 1, savedAt: new Date().toISOString(), counts: {}, meta, data: {}, tomb, extras: ext };
       for (const n of VAULT_NAMES) { out.counts[n] = merged[n].length; out.data[n] = await vaultEncryptWith(key, JSON.stringify(merged[n])); }
+      out.counts.anno = Object.values(annoM).filter(r => r.data).length;
+      out.anno = await vaultEncryptWith(key, JSON.stringify(_sfSortObj(annoM)));
       if (text) await _sfBackup(h, text);
       await _sfWrite(h, SF_FILE, JSON.stringify(out));
     }
@@ -217,13 +233,13 @@ async function sfSync(opt) {
     _sfQuiet = true;
     try { if (typeof credLoad === 'function') await credLoad(); if (typeof cuLoad === 'function') await cuLoad(); } finally { _sfQuiet = false; }
     try { document.dispatchEvent(new Event('vault-synced')); } catch (e) {}
-    if (opt.interactive) showToast('📁 동기화했습니다 — 비번 ' + merged.creds.length + '개 · 고객 ' + merged.customers.length + '명' + (merged.events ? ' · 일정 ' + merged.events.length + '개' : ''));
+    if (opt.interactive) showToast('📁 동기화했습니다 — 비번 ' + merged.creds.length + '개 · 고객 ' + merged.customers.length + '명' + (merged.events ? ' · 일정 ' + merged.events.length + '개' : '') + ' · 표시 고객 ' + Object.values(annoM).filter(r => r.data).length + '명');
     return true;
   } catch (e) {
     await _sfSetState({ lastError: String(e && e.message || e) });
     if (opt.interactive) await showAlert('폴더 동기화 실패: ' + (e.message || e));
     return false;
-  } finally { _sfBusy = false; }
+  } finally { _sfBusy = false; if (_sfAgain) { _sfAgain = false; setTimeout(() => sfSync({}), 500); } }
 }
 
 // ── 백업에서 되돌리기 ──
@@ -315,6 +331,16 @@ document.addEventListener('vault-changed', () => {
   if (_sfQuiet || _sfBusy) return;
   clearTimeout(_sfTimer); _sfTimer = setTimeout(() => sfSync({}), 1500);
 });
+// 🖍 CRM 화면에서 표시를 넣거나 지우면(anno_c_*) 1.5초 모아서 폴더 파일에 저장
+try {
+  chrome.storage.onChanged.addListener((ch, area) => {
+    if (area !== 'local') return;
+    const mine = Object.keys(ch).filter(k => /^anno_c_\d+$/.test(k) && ch[k].newValue && !_sfAnnoIn.delete(k + '@' + ch[k].newValue.at));
+    if (!mine.length) return;
+    if (typeof vaultIsUnlocked === 'function' && !vaultIsUnlocked()) return;
+    clearTimeout(_sfTimer); _sfTimer = setTimeout(() => sfSync({}), 1500);
+  });
+} catch (e) {}
 document.addEventListener('DOMContentLoaded', () => {
   sfRenderStatus();
   document.addEventListener('click', e => {
