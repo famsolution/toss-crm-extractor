@@ -778,14 +778,19 @@
   function passThrough(e, cell) {
     if (!cell) return true;
     if (cell.closest('[aria-roledescription="sortable"]')) return true;
-    if (e.target.closest && e.target.closest(PASS_SEL) && cell.contains(e.target.closest(PASS_SEL))) return true;
+    // 뱃지·사선·형광펜은 칸 안의 링크·안내 버튼(보험사명 툴팁 등) 위를 눌러도 붙어야 함 — 진짜 입력칸만 CRM 에 넘김
+    const passSel = (mode === 'badge' || mode === 'strike' || mode === 'hl') ? 'input,select,textarea,[contenteditable="true"],[role="combobox"]' : PASS_SEL;
+    if (e.target.closest && e.target.closest(passSel) && cell.contains(e.target.closest(passSel))) return true;
     const tr = cell.closest('tr'), first = tr && tr.firstElementChild;
     const rowName = first ? (first.textContent || '').trim() : '';
     if (/^매니저\s*(의견|코멘트)/.test(rowName)) return true;
     if (mode === 'edit') { const loc = locate(cell); if (!loc || !loc.row || loc.isLabel) return true; }
     return false;
   }
+  // 확장프로그램을 새로고침하면 이 페이지에 예전 코드가 '고아'로 남아 클릭을 가로챈다 → 연결이 끊긴 코드는 아무것도 안 함
+  const alive = () => { try { return !!(chrome.runtime && chrome.runtime.id); } catch (e) { return false; } };
   function onClick(e) {
+    if (!alive()) return;
     if (!enabled || !mode || !cid) return;
     if (e.composedPath && (e.composedPath().includes(barHost) || (popHost && e.composedPath().includes(popHost)))) return;
     if (Date.now() - dragDoneAt < 500) { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); return; }   // 드래그 끝의 click 은 무시
@@ -800,7 +805,7 @@
     else if (mode === 'strike' && !loc.isLabel) toggleStrike(loc);
   }
   function swallow(e) {
-    if (!enabled || !mode) return;
+    if (!alive() || !enabled || !mode) return;
     if (e.composedPath && e.composedPath().includes(barHost)) return;
     const cell = e.target.closest && e.target.closest('td,th');
     if (cell && cell.closest('table') && !passThrough(e, cell)) { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); }
