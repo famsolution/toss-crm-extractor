@@ -32,9 +32,9 @@
 
   let enabled = true;
   let cid = '';                       // 고객 번호 (주소 끝 숫자)
-  let data = { hl: [], edits: [], order: null, badges: [] };   // 이 고객 저장분
+  let data = { hl: [], edits: [], order: null, badges: [], strikes: [] };   // 이 고객 저장분
   let rules = [];                     // 공통 규칙 [{sec,row,color}]
-  let curBadge = 'warn', customBadge = '';   // 🏷 뱃지 모드에서 붙일 꼬리표
+  let curBadge = 's-keep', customBadge = '';   // 🏷 뱃지 모드에서 붙일 꼬리표
   let mode = 'edit';                  // '' | 'hl' | 'edit' — 기본은 글자 수정
   let curColor = 'y';
   let scope = 'one';                  // 'one' 이 고객 | 'all' 모든 고객
@@ -55,7 +55,7 @@
     rules = Array.isArray(st.anno_rules) ? st.anno_rules : [];
     const res = cid ? await send({ action: 'annoLoad', cid }) : null;
     data = (res && res.ok && res.data) || { hl: [], edits: [], order: null };
-    data.hl = data.hl || []; data.edits = data.edits || []; data.badges = data.badges || []; data.diffOv = data.diffOv || {}; data.warnOff = data.warnOff || {};
+    data.hl = data.hl || []; data.edits = data.edits || []; data.badges = data.badges || []; data.strikes = data.strikes || []; data.diffOv = data.diffOv || {}; data.warnOff = data.warnOff || {};
   }
   async function saveCustomer() { if (cid) await send({ action: 'annoSave', cid, data }); }
   function saveRules() { try { chrome.storage.local.set({ anno_rules: rules }); } catch (e) {} }
@@ -200,6 +200,8 @@
     { k: 'payYears', t: '납입기간(년)', row: /납입기간/, kind: 'num' },
     { k: 'prem', t: '월납보험료(원)', row: /^월납보험료$/, kind: 'num' },
     { k: 'age', t: '계약 후 지난 기간(년)', row: /^계약일$/, kind: 'num' },
+    { k: 'paid', t: '기납보험료(원)', row: /^기납보험료$/, kind: 'num' },
+    { k: 'total', t: '총보험료(원)', row: /^총보험료$/, kind: 'num' },
     { k: 'cov', t: '특약·보장 목록', row: null, kind: 'text' },
     { k: 'who', t: '피보험자', row: null, kind: 'who' }
   ];
@@ -213,6 +215,8 @@
     { id: 'x3', on: true, name: '갱신 인상 안내', conds: [{ f: 'renew', op: 'has', v: '갱신형 보험' }, { f: 'name', op: 'not', v: '실손, 실비' }], show: 'badge', at: ['prem'], text: '최대 3배 인상 예정', color: 'warn', count: false, big: true },
     { id: 'conv', on: true, name: '계약 전환 안내', conds: [{ f: 'name', op: 'has', v: '305, 315, 325, 335, 345, 355' }], show: 'badge', at: ['name'], text: '계약 전환 안내 확인 필요', color: 'warn', count: true },
     { id: 'over25', on: true, name: '보험료 과납입 (납입 25년 이상)', conds: [{ f: 'payYears', op: 'ge', v: '25' }], show: 'badge', at: ['payYears'], text: '보험료 과납입', color: 'warn', count: true, big: true, order: 1 },
+    { id: 'add25', on: true, name: '비갱신 25년납 이상 추가납', conds: [{ f: 'payYears', op: 'ge', v: '25' }, { f: 'renew', op: 'has', v: '비갱신' }], show: 'badge', at: ['payYears'], text: '약{납입년}% 추가납', color: 'warn', count: false, big: true },
+    { id: 'tot100', on: true, name: '갱신형 100세까지 총 보험료', conds: [{ f: 'renew', op: 'has', v: '갱신형' }, { f: 'renew', op: 'not', v: '비갱신' }, { f: 'who', op: 'is', v: '본인' }], show: 'badge', at: ['total'], text: '100세까지 약 {100세총액}', color: 'warn', count: false, big: true },
     { id: 'yrs', on: true, name: '100세 기준 납입 연수 (갱신형 보험)', conds: [{ f: 'renew', op: 'has', v: '갱신형 보험' }, { f: 'who', op: 'is', v: '본인' }], show: 'badge', at: ['payYears'], text: '{100-나이}년납', color: 'care', count: false, big: true, order: 2 },
     { id: 'yrs2', on: true, name: '100세 기준 납입 연수 (갱신형 특약)', conds: [{ f: 'renew', op: 'has', v: '갱신형 특약' }, { f: 'who', op: 'is', v: '본인' }], show: 'badge', at: ['payYears'], text: '{100-나이}년납 특약', color: 'note', count: false, big: true, order: 3 }
   ];
@@ -238,6 +242,13 @@
   function saveWRules() { try { chrome.storage.local.set({ anno_wrules: wRules, anno_wexcl: wExcl, anno_wdefs: DEFAULT_WRULES.map(d => d.id) }); } catch (e) {} }
   const wWords = v => String(v || '').split(/[,，、]/).map(x => x.trim()).filter(Boolean);
   const nsp = x => String(x || '').replace(/\s+/g, '');
+  // 금액을 '1억 2,346만원' 처럼
+  function wonKo(n) {
+    n = Math.round(n); const eok = Math.floor(n / 1e8), man = Math.round((n % 1e8) / 1e4);
+    if (eok && man) return `${eok}억 ${man.toLocaleString('ko-KR')}만원`;
+    if (eok) return `${eok}억원`;
+    return man ? `${man.toLocaleString('ko-KR')}만원` : `${n.toLocaleString('ko-KR')}원`;
+  }
   function wHas(text, word) {
     if (/^[A-Za-z]+$/.test(word)) return new RegExp('(^|[^A-Za-z])' + word + '([^A-Za-z]|$)').test(text);
     if (/^\d+$/.test(word)) return new RegExp('(^|\\D)' + word + '(\\D|$)').test(text);   // 숫자는 다른 숫자에 붙은 건 안 셈 (3055 ≠ 305)
@@ -505,7 +516,12 @@
     { k: 'keep', t: '유지', bg: '#DCFCE7', fg: '#15803D', bd: '#86EFAC' },
     { k: 'rec', t: '추천', bg: '#DBEAFE', fg: '#1D4ED8', bd: '#93C5FD' },
     { k: 'end', t: '해지', bg: '#F3F4F6', fg: '#374151', bd: '#D1D5DB' },
-    { k: 'note', t: '참고', bg: '#EDE9FE', fg: '#6D28D9', bd: '#C4B5FD' }
+    { k: 'note', t: '참고', bg: '#EDE9FE', fg: '#6D28D9', bd: '#C4B5FD' },
+    // 꽉 찬 색 뱃지 — 보장분석 이미지용 (유지·경고·확인·주의)
+    { k: 's-keep', t: '유지', bg: '#1F2937', fg: '#FFFFFF', bd: '#1F2937' },
+    { k: 's-warn', t: '경고', bg: '#EF4444', fg: '#FFFFFF', bd: '#EF4444' },
+    { k: 's-check', t: '확인', bg: '#3B82F6', fg: '#FFFFFF', bd: '#3B82F6' },
+    { k: 's-care', t: '주의', bg: '#F59E0B', fg: '#FFFFFF', bd: '#F59E0B' }
   ];
   const BD = 'data-tce-bd';
   (function badgeCss() {
@@ -598,7 +614,29 @@
     const x = (clientX - box.left) * k, a = badgeTextEnd(cell), r = cell.clientWidth;
     return Math.abs(x - r) < Math.abs(x - a) ? 'r' : 'a';
   }
+  // ⟋ 사선 — 칸 글자(금액) 위에 빨간 사선. 글자 영역 왼쪽 아래 → 오른쪽 위
+  function drawStrike(cell) {
+    if (getComputedStyle(cell).display === 'none') return;
+    if (!cell.hasAttribute('data-tce-bdc')) {
+      cell.setAttribute('data-tce-bdc', cell.style.getPropertyValue('position') || '-');
+      if (getComputedStyle(cell).position === 'static') cell.style.setProperty('position', 'relative');
+    }
+    const box = cell.getBoundingClientRect(); const k = box.width ? cell.offsetWidth / box.width : 1;
+    let L = 1e9, T = 1e9, R = -1e9, B = -1e9;
+    textNodes(cell).forEach(n => { const r = document.createRange(); r.selectNodeContents(n); Array.prototype.forEach.call(r.getClientRects(), q => { if (q.width > 0) { L = Math.min(L, q.left); T = Math.min(T, q.top); R = Math.max(R, q.right); B = Math.max(B, q.bottom); } }); });
+    if (R < L) return;
+    const x = (L - box.left) * k - cell.clientLeft - 3, y = (T - box.top) * k - cell.clientTop - 2, w = (R - L) * k + 6, h = (B - T) * k + 4;
+    const NS = 'http://www.w3.org/2000/svg';
+    const sv = document.createElementNS(NS, 'svg'); sv.setAttribute('data-tce-strike', ''); sv.setAttribute('aria-hidden', 'true');
+    sv.setAttribute('width', w.toFixed(1)); sv.setAttribute('height', h.toFixed(1)); sv.setAttribute('viewBox', `0 0 ${w.toFixed(1)} ${h.toFixed(1)}`);
+    sv.style.cssText = `position:absolute;left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;pointer-events:none;z-index:4;overflow:visible`;
+    const ln = document.createElementNS(NS, 'line');
+    ln.setAttribute('x1', '0'); ln.setAttribute('y1', h.toFixed(1)); ln.setAttribute('x2', w.toFixed(1)); ln.setAttribute('y2', '0');
+    ln.setAttribute('stroke', '#EF4444'); ln.setAttribute('stroke-width', '2'); ln.setAttribute('stroke-linecap', 'round');
+    sv.appendChild(ln); cell.appendChild(sv);
+  }
   function unBadgeAll() {
+    document.querySelectorAll('[data-tce-strike]').forEach(el => el.remove());
     document.querySelectorAll('[' + BD + ']').forEach(el => el.remove());
     document.querySelectorAll('[data-tce-bdc]').forEach(c => {
       const v = c.getAttribute('data-tce-bdc');
@@ -612,7 +650,7 @@
     try {
       unWarnAll(); unBadgeAll(); unpaintAll(); restoreEdits(); unhideAll(); hiddenN = 0;
       if (!enabled || !cid) return;
-      const badgeQ = [];
+      const badgeQ = [], strikeQ = [];
       if (warnOn) { try { scanCI(); } catch (e) {} }
       roots().forEach(root => {
         const scan = scanRoot(root);
@@ -639,7 +677,7 @@
               const yrs = (() => { const ms = txt('payYears').match(/(\d+)\s*년/g); return ms ? Math.max(...ms.map(x => parseInt(x, 10))) : null; })();
               const ageY = (() => { const d = txt('age').match(/(\d{4})[-.\/](\d{1,2})[-.\/](\d{1,2})/); return d ? (Date.now() - new Date(+d[1], +d[2] - 1, +d[3])) / (365.25 * 864e5) : null; })();
               const vals = { name, co: txt('co'), renew: txt('renew'), status: txt('status'), paying: txt('paying'), payYears: yrs, prem: num(txt('prem')), age: ageY,
-                cov: covText.get(name) || '', who: key && diff.has(key) ? 'other' : 'self' };
+                cov: covText.get(name) || '', who: key && diff.has(key) ? 'other' : 'self', paid: num(txt('paid')), total: num(txt('total')) };
               const wo = data.warnOff || {};
               if (key && wo[key + '|*']) continue;   // 이 보험 경고 모두 해제
               wRules.forEach(rule => {
@@ -650,7 +688,11 @@
                   const rowLabel = (R[f === 'cov' ? 'name' : f] || { p: {} }).p.label;
                   if (key && wo[key + '|' + rowLabel]) return;   // 이 칸 경고만 해제
                   if (rule.show === 'badge') {
-                    const t = String(rule.text || '').replace(/\{100-나이\}/g, ageM ? String(100 - +ageM[1]) : '?');
+                    const left100 = ageM ? 100 - +ageM[1] : null;
+                    const tot100 = left100 != null && vals.prem != null ? (vals.paid || 0) + vals.prem * 12 * left100 : null;
+                    const t = String(rule.text || '').replace(/\{100-나이\}/g, left100 != null ? String(left100) : '?')
+                      .replace(/\{납입년\}/g, vals.payYears != null ? String(vals.payYears) : '?')
+                      .replace(/\{100세총액\}/g, tot100 != null ? wonKo(tot100) : '?');
                     badgeQ.push([c, { c: rule.color || 'warn', t, pos: 'a', big: !!rule.big }, 'auto']);
                   } else {
                     const info = warnCells.get(c) || { res: [] };
@@ -691,6 +733,7 @@
               const ed = data.edits.find(x => x.sec === pt.sec && x.row === p.label && x.col === key);
               if (ed) setCellText(c, ed.text, ed.color);
               data.badges.forEach((b, bi) => { if (b.sec === pt.sec && b.row === p.label && b.col === key) badgeQ.push([c, b, bi]); });
+              if ((data.strikes || []).some(x => x.sec === pt.sec && x.row === p.label && x.col === key)) strikeQ.push(c);
             });
           });
         });
@@ -698,6 +741,7 @@
       drawAll();
       badgeQ.forEach(([c, b, bi]) => drawBadge(c, b, bi));
       autoCells.forEach(layoutAuto); autoCells.clear();
+      strikeQ.forEach(drawStrike);
     } finally { setTimeout(() => { applying = false; }, 0); }
     setTimeout(syncWarnCount, 0);
     if (painted.size && document.querySelector('[role="dialog"]')) { setTimeout(scheduleRedraw, 400); setTimeout(scheduleRedraw, 1200); }
@@ -741,6 +785,7 @@
     if (mode === 'hl') toggleHighlight(loc);
     else if (mode === 'edit' && !loc.isLabel) openEditor(cell, loc);
     else if (mode === 'badge' && !loc.isLabel) addBadge(cell, loc, e.clientX);
+    else if (mode === 'strike' && !loc.isLabel) toggleStrike(loc);
   }
   function swallow(e) {
     if (!enabled || !mode) return;
@@ -1427,8 +1472,8 @@
     if (!onCover()) { if (barHost) barHost.remove(); barHost = null; return; }
     ensureBar();
     const ordered = Array.isArray(data.order) && data.order.length;
-    const fabLabel = !enabled ? '표시 꺼짐' : mode === 'hl' ? '형광펜 사용 중' : mode === 'edit' ? '글자 수정 중' : mode === 'badge' ? '뱃지 붙이는 중' : '표시 도구';
-    const fabIcon = !enabled ? '⏻' : mode === 'edit' ? '✏️' : mode === 'badge' ? '🏷' : '🖍';
+    const fabLabel = !enabled ? '표시 꺼짐' : mode === 'hl' ? '형광펜 사용 중' : mode === 'edit' ? '글자 수정 중' : mode === 'badge' ? '뱃지 붙이는 중' : mode === 'strike' ? '사선 긋는 중' : '표시 도구';
+    const fabIcon = !enabled ? '⏻' : mode === 'edit' ? '✏️' : mode === 'badge' ? '🏷' : mode === 'strike' ? '⟋' : '🖍';
     barRoot.innerHTML = `<style>
       :host{all:initial}
       *{box-sizing:border-box}
@@ -1468,7 +1513,7 @@
       .sw.sel{box-shadow:0 0 0 2px #fff,0 0 0 4px #6366F1}
       .hint{font-size:12px;color:#4B5163;line-height:1.6;background:linear-gradient(180deg,#F7F7FF,#F3F4FB);border-radius:12px;padding:9px 11px;box-shadow:inset 0 0 0 1px #E8E9F7}
       .hr{height:1px;background:#EEF0F4;margin:0 -2px}
-      .tools{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+      .tools{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}
       .top{display:flex;gap:8px;align-items:center}
       .wside{border:0;height:38px;padding:0 12px;border-radius:99px;font-weight:800;font-size:12.5px;color:#E11D2E;background:#fff;cursor:pointer;white-space:nowrap;box-shadow:0 1px 2px rgba(17,24,39,.06),0 8px 22px rgba(225,29,46,.18),inset 0 0 0 1.5px #FCA5A5;margin-left:-4px}
       .wside:hover{background:#FEF2F2}
@@ -1519,15 +1564,17 @@
             <button data-a="mode-hl" class="${mode === 'hl' ? 'sel' : ''}"><i>🖍</i>형광펜</button>
             <button data-a="mode-edit" class="${mode === 'edit' ? 'sel' : ''}"><i>✏️</i>글자</button>
             <button data-a="mode-badge" class="${mode === 'badge' ? 'sel' : ''}"><i>🏷</i>뱃지</button>
+            <button data-a="mode-strike" class="${mode === 'strike' ? 'sel' : ''}"><i style="color:#EF4444;font-weight:900">⟋</i>사선</button>
           </div>
           ${mode === 'badge' ? `
-          <div class="r bds">${BADGES.map(b => `<button class="bdg ${curBadge === b.k ? 'sel' : ''}" data-a="bd-${b.k}" style="background:${b.bg};color:${b.fg};box-shadow:inset 0 0 0 1px ${b.bd}">${b.t}</button>`).join('')}</div>
+          <div class="r bds">${BADGES.filter(b => /^s-/.test(b.k) || b.k === 'rec' || b.k === 'end' || b.k === 'note').map(b => `<button class="bdg ${curBadge === b.k ? 'sel' : ''}" data-a="bd-${b.k}" style="background:${b.bg};color:${b.fg};box-shadow:inset 0 0 0 1px ${b.bd}">${b.t}</button>`).join('')}</div>
           <input class="bt" maxlength="12" placeholder="직접 쓰기 (비우면 '${badgeStyle(curBadge).t}')" value="${customBadge.replace(/"/g, '&quot;')}">
           <div class="tip">칸 누르면 붙이기 · 끌면 옮기기<br>붙은 뱃지를 누르면 수정·삭제</div>` : ''}
           ${mode === 'hl' ? `
           <div class="r">${COLORS.map(c => `<button class="sw ${curColor === c.k ? 'sel' : ''}" data-a="c-${c.k}" title="${c.name}" style="background:${c.bg}"></button>`).join('')}
             <button data-a="c-x" class="sw er ${curColor === 'x' ? 'sel' : ''}" title="지우개 — 누른 칸의 색 지우기">🧽</button></div>
           <div class="tip">칸을 누르거나 <b>끌어서</b> 칠해요 · 줄 이름은 줄 전체<br>칠한 칸 <b>오른쪽 클릭</b> → 색 바꾸기·삭제${scope === 'all' ? ' · <b>모든 고객</b>' : ''}</div>` : ''}
+          ${mode === 'strike' ? `<div class="tip">보험료 칸을 누르면 <b>빨간 사선</b> · 한 번 더 누르면 지움</div>` : ''}
           ${mode === 'edit' ? `<div class="tip">칸을 누르고 입력 → <b>Enter</b> · 색은 칸 아래에서</div>` : ''}
           ${!mode ? `<div class="tip">표를 눌러도 아무것도 바뀌지 않아요</div>` : ''}
           <div class="hr"></div>
@@ -1577,6 +1624,7 @@
     if (a === 'mode-hl') { mode = 'hl'; applyAll(); }
     else if (a === 'mode-edit') { mode = 'edit'; applyAll(); }
     else if (a === 'mode-badge') { mode = 'badge'; closeEditor(); applyAll(); }
+    else if (a === 'mode-strike') { mode = 'strike'; closeEditor(); applyAll(); }
     else if (a.startsWith('bd-')) curBadge = a.slice(3);
     else if (a === 'mode-off') { mode = ''; closeEditor(); applyAll(); }
     else if (a.startsWith('c-')) curColor = a.slice(2);
@@ -1599,7 +1647,7 @@
       snapshot();
       if (a !== 'clr-ed') data.hl = [];
       if (a !== 'clr-hl') data.edits = [];
-      if (a === 'clr-all') { data.order = null; data.badges = []; }
+      if (a === 'clr-all') { data.order = null; data.badges = []; data.strikes = []; }
       await saveCustomer(); applyAll(); toast('원래대로 했습니다 (↶ 로 되돌릴 수 있음)');
     }
     else if (a === 'clr-rules') {
@@ -1654,6 +1702,13 @@
     applyAll();
   }
 
+  async function toggleStrike(loc) {
+    snapshot();
+    const i = data.strikes.findIndex(x => x.sec === loc.sec && x.row === loc.row && x.col === loc.col);
+    if (i >= 0) data.strikes.splice(i, 1); else data.strikes.push({ sec: loc.sec, row: loc.row, col: loc.col });
+    await saveCustomer(); applyAll();
+    toast(i >= 0 ? '⟋ 사선을 지웠습니다' : '⟋ 사선을 그었습니다 (Ctrl+Z 로 되돌리기)');
+  }
   async function addBadge(cell, loc, clientX) {
     snapshot();
     const t = customBadge.trim();
@@ -1750,7 +1805,7 @@
           <div class="r">${BADGES.map(b => `<button class="bc ${r.color === b.k ? 'sel' : ''}" data-w="col-${b.k}" style="background:${b.bg};color:${b.fg};box-shadow:inset 0 0 0 1px ${b.bd}">${b.t}색</button>`).join('')}</div>
           <button class="tgl ${r.count ? 'sel' : ''}" data-w="count"><s></s>경고 상품 개수에 넣기</button>
           <button class="tgl ${r.big ? 'sel' : ''}" data-w="big"><s></s>크게 보이기</button>
-          <small class="hint">글자에 <b>{100-나이}</b> 를 쓰면 '100 − 보험나이' 숫자로 바뀌어요</small></div>` : ''}
+          <small class="hint">글자에 <b>{100-나이}</b> → 100−보험나이, <b>{납입년}</b> → 납입기간, <b>{100세총액}</b> → 기납+월납×12×(100−나이)</small></div>` : ''}
         <label>표시할 곳</label>
         <div class="r">${WF.filter(F => F.k !== 'cov' && F.k !== 'who').map(F => `<button class="chip ${(r.at || []).includes(F.k) ? 'sel' : ''}" data-w="at-${F.k}">${F.t.replace(/\(.*\)/, '')}</button>`).join('')}</div>
         ${r.__err ? `<div class="err">⚠ ${escH(r.__err)}</div>` : ''}
@@ -2095,7 +2150,7 @@
   }, true));
   new MutationObserver(muts => {
     if (applying) return;
-    const ours = n => n.nodeType === 1 && (n.hasAttribute('data-tce-hl') || n.hasAttribute('data-tce-ui') || n.hasAttribute('data-tce-unit') || n.hasAttribute('data-tce-bd') || n.hasAttribute('data-tce-warn'));
+    const ours = n => n.nodeType === 1 && (n.hasAttribute('data-tce-hl') || n.hasAttribute('data-tce-ui') || n.hasAttribute('data-tce-unit') || n.hasAttribute('data-tce-bd') || n.hasAttribute('data-tce-warn') || n.hasAttribute('data-tce-strike'));
     if (muts.every(m => (m.target && m.target.closest && m.target.closest('[data-tce-ui],[data-tce-hl]')) ||
       (m.type === 'childList' && Array.prototype.every.call(m.addedNodes, ours) && Array.prototype.every.call(m.removedNodes, ours)))) return;
     scheduleApply();
