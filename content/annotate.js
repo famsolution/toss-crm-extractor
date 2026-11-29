@@ -205,12 +205,12 @@
   ];
   const WOPS = { text: [['has', '포함'], ['not', '미포함']], num: [['ge', '이상'], ['le', '이하'], ['gt', '초과'], ['lt', '미만']], who: [['is', '이(가)']] };
   const DEFAULT_WRULES = [
-    { id: 'renew', on: true, name: '갱신형 보험·특약', conds: [{ f: 'renew', op: 'has', v: '갱신형' }, { f: 'renew', op: 'not', v: '비갱신' }, { f: 'name', op: 'not', v: '실손' }], show: 'line', at: ['renew'] },
+    { id: 'renew', on: true, name: '갱신형 보험·특약', conds: [{ f: 'renew', op: 'has', v: '갱신형' }, { f: 'renew', op: 'not', v: '비갱신' }, { f: 'name', op: 'not', v: '실손, 실비' }], show: 'line', at: ['renew'] },
     { id: 'pay20', on: true, name: '납입기간 20년 초과', conds: [{ f: 'payYears', op: 'gt', v: '20' }], show: 'line', at: ['payYears'] },
     { id: 'ci', on: true, name: 'CI 특약', conds: [{ f: 'cov', op: 'has', v: 'CI' }], show: 'badge', at: ['name'], text: '⚠ CI', color: 'warn', count: true, numTag: 'CI' },
     { id: 'drv', on: true, name: '운전자·화재 보험료', conds: [{ f: 'name', op: 'has', v: '운전자, 화재' }, { f: 'prem', op: 'ge', v: '15000' }], show: 'line', at: ['prem'] },
     { id: 'new100', on: true, name: '고액 신규 계약', conds: [{ f: 'prem', op: 'ge', v: '100000' }, { f: 'age', op: 'le', v: '3' }], show: 'line', at: ['prem', 'age'] },
-    { id: 'x3', on: true, name: '갱신 인상 안내', conds: [{ f: 'renew', op: 'has', v: '갱신형 보험' }, { f: 'name', op: 'not', v: '실손' }], show: 'badge', at: ['prem'], text: '최대 3배 인상 예정', color: 'warn', count: false, big: true },
+    { id: 'x3', on: true, name: '갱신 인상 안내', conds: [{ f: 'renew', op: 'has', v: '갱신형 보험' }, { f: 'name', op: 'not', v: '실손, 실비' }], show: 'badge', at: ['prem'], text: '최대 3배 인상 예정', color: 'warn', count: false, big: true },
     { id: 'conv', on: true, name: '계약 전환 안내', conds: [{ f: 'name', op: 'has', v: '305, 315, 325, 335, 345, 355' }], show: 'badge', at: ['name'], text: '계약 전환 안내 확인 필요', color: 'warn', count: true },
     { id: 'yrs', on: true, name: '100세 기준 납입 연수 (갱신형 보험)', conds: [{ f: 'renew', op: 'has', v: '갱신형 보험' }, { f: 'who', op: 'is', v: '본인' }], show: 'badge', at: ['payYears'], text: '{100-나이}년 납입', color: 'care', count: false, big: true },
     { id: 'yrs2', on: true, name: '100세 기준 납입 연수 (갱신형 특약)', conds: [{ f: 'renew', op: 'has', v: '갱신형 특약' }, { f: 'who', op: 'is', v: '본인' }], show: 'badge', at: ['payYears'], text: '{100-나이}년납 특약', color: 'care', count: false, big: true }
@@ -221,6 +221,7 @@
       wRules = v.anno_wrules;
       // 예전 '100세 기준 납입 연수'(갱신형 보험·특약 함께)를 보험용으로 바꿈 — 특약은 새 조건('N년납 특약')이 맡음
       const old = wRules.find(r => r.id === 'yrs' && (r.conds || []).some(c => c.f === 'renew' && c.op === 'has' && nsp(c.v) === '갱신형'));
+      wRules.forEach(r => (r.conds || []).forEach(c => { if (c.f === 'name' && c.op === 'not' && nsp(c.v) === '실손') { c.v = '실손, 실비'; saveWRules(); } }));   // 실비도 실손과 같이 제외
       const x3 = wRules.find(r => r.id === 'x3'); if (x3 && x3.big === undefined) { x3.big = true; saveWRules(); }   // '최대 3배 인상 예정' 크게
       if (old) { const fresh = DEFAULT_WRULES.find(d => d.id === 'yrs'); old.conds = JSON.parse(JSON.stringify(fresh.conds)); old.name = fresh.name; saveWRules(); }
       // 업데이트로 새로 생긴 기본 조건은 한 번만 더해 줌 (지운 기본 조건은 되살리지 않음)
@@ -268,6 +269,12 @@
     }).join(' · ');
     const at = (r.at || []).map(k => (WF.find(x => x.k === k) || { t: k }).t).join('·');
     return `${cs || '조건 없음'} → ${at}에 ${r.show === 'badge' ? `「${r.text || ''}」 뱃지` : '밑줄 경고'}`;
+  }
+  // 실손 세대 — 계약일 기준 (1세대 ~2009.09 / 2-1세대 ~2013.03 / 2-2세대 ~2017.03 / 3세대 ~2021.06 / 4세대)
+  function silsonGen(t) {
+    const d = String(t).match(/(\d{4})[-.\/](\d{1,2})/); if (!d) return null;
+    const ym = +d[1] * 12 + +d[2];
+    return ym <= 2009 * 12 + 9 ? '1세대' : ym <= 2013 * 12 + 3 ? '2-1세대' : ym <= 2017 * 12 + 3 ? '2-2세대' : ym <= 2021 * 12 + 6 ? '3세대' : '4세대';
   }
   const WARN_RE = /(\d+)\s*년|갱신형?/g;
   const warnCells = new Map();   // 칸 → 납입기간 줄인가
@@ -624,6 +631,18 @@
                 }
               });
             }
+          }
+          // 🩺 실비(실손) 보험은 '매니저 코멘트' 칸에 몇 세대 실비인지 (계약일 기준, 화면·이미지에만 — CRM 코멘트는 안 바꿈)
+          const cmRow = pt.rows.find(x => /매니저\s*코멘트/.test(x.p.label));
+          if (cmRow) {
+            const nmR = pt.rows.find(x => /^보험명$/.test(x.p.label.trim())) || pt.rows.find(x => x.tr === pt.t.querySelector('tr'));
+            const dtR = pt.rows.find(x => nsp(x.p.label) === '계약일');
+            if (nmR && dtR) nmR.p.prod.forEach((nc, j) => {
+              const name = (nc.textContent || '').trim();
+              if (!/실손|실비/.test(name) && !/실손의료|실비/.test(covText.get(name) || '')) return;
+              const g = silsonGen((dtR.p.prod[j] || {}).textContent || ''); if (!g) return;
+              const cc = cmRow.p.prod[j]; if (cc) badgeQ.push([cc, { c: 'rec', t: `🩺 ${g} 실비`, pos: 'a', big: true }, 'auto']);
+            });
           }
           pt.rows.forEach(({ p }) => {
             const rowRule = rules.find(r => r.sec === pt.sec && r.row === p.label);

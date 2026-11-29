@@ -543,8 +543,8 @@
     const ym = y * 12 + mo;
     const YY = (yr) => String(yr).slice(-2);   // 2028 → "28"
     if (ym <= 2009 * 12 + 9) return { gen: '1세대', renew: '계속 유지', year: y };
-    if (ym <= 2013 * 12 + 3) return { gen: '2세대', renew: '계속 유지', year: y };
-    if (ym <= 2017 * 12 + 3) return { gen: '2세대', renew: YY(y + 15) + '년전환예정', year: y };
+    if (ym <= 2013 * 12 + 3) return { gen: '2-1세대', renew: '계속 유지', year: y };
+    if (ym <= 2017 * 12 + 3) return { gen: '2-2세대', renew: YY(y + 15) + '년전환예정', year: y };
     if (ym <= 2021 * 12 + 6) return { gen: '3세대', renew: YY(y + 15) + '년전환예정', year: y };
     return { gen: '4세대', renew: YY(y + 5) + '년전환예정', year: y };
   }
@@ -822,8 +822,9 @@
       _anchor.onclick = function () { sendToPaintPro(_anchor); };
       document.body.appendChild(_anchor);
     }
-    // 🩺 실손 세대 분석 버튼 (보장분석 표가 있을 때만 노출)
-    _makeSideBtn('__silson_gen', '🩺 실손 세대 분석', '#0ea5e9', fillSilsonComments);
+    // 🩺 실손 세대 분석 버튼은 없앰 — 세대는 표시 도구가 매니저 코멘트 칸에 바로 보여 줌. (예전 버전이 남긴 버튼도 치움)
+    const _sg = document.getElementById('__silson_gen'); if (_sg) _sg.remove();
+    const _sb = document.getElementById('__ext_sidebar'); if (_sb && !_sb.children.length) _sb.remove();
   }
 
   // 탭 전환/지연 렌더로 버튼이 늦게 생기므로 주기적으로 확인
