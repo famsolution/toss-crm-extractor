@@ -80,7 +80,16 @@
   // ── 표 해석: 표 → 구역·줄 이름·보험 칸 ──────────────
   const norm = s => String(s || '').replace(/\s+/g, '');
   function hash(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + s.length.toString(36); }
-  const cellText = c => norm(c && c.textContent);
+  // 칸 글자 — 우리가 붙인 뱃지·경고·사선의 글자는 빼고 읽음 (CRM 원래 글자만)
+  const OURS_SEL = '[data-tce-bd],[data-tce-warn],[data-tce-strike],[data-tce-ghost]';
+  function ctext(el) {
+    if (!el) return '';
+    if (!el.querySelector || !el.querySelector(OURS_SEL)) return el.textContent || '';
+    let t = ''; const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) if (!(n.parentElement && n.parentElement.closest(OURS_SEL))) t += n.nodeValue;
+    return t;
+  }
+  const cellText = c => norm(c && ctext(c));
 
   // 한 줄 → { label, labelCells:[], prod:[td...] }  (보험 칸 = 마지막 TH 뒤의 TD 들)
   function parseRow(tr) {
@@ -319,8 +328,8 @@
       el.setAttribute('data-tce-wnc', el.style.getPropertyValue('position') || '-');
       if (getComputedStyle(el).position === 'static') el.style.setProperty('position', 'relative');
     }
-    const tag = document.createElement('div'); tag.setAttribute(WARN, ''); tag.setAttribute('aria-hidden', 'true'); tag.className = 'tce-warn tce-warn-ci';
-    tag.style.cssText = 'position:absolute;right:3px;top:3px;pointer-events:none;z-index:5;';
+    const tag = document.createElement('div'); tag.setAttribute(WARN, ''); tag.setAttribute('aria-hidden', 'true'); tag.className = 'tce-warn tce-warn-ci'; tag.textContent = '⚠ CI';
+    tag.style.cssText = 'position:absolute;right:3px;top:3px;pointer-events:none;z-index:5;display:block;font:800 11px/1 "Pretendard",-apple-system,"Malgun Gothic",sans-serif;color:#fff;background:#EF2B2B;border-radius:6px;padding:3px 6px;white-space:nowrap;box-shadow:0 2px 6px rgba(239,43,43,.4);';
     el.appendChild(tag);
   }
   function drawWarn(el, pay) {
@@ -348,8 +357,9 @@
         o.style.cssText = `position:absolute;left:${(x - 1).toFixed(1)}px;top:${(y + h - 1).toFixed(1)}px;width:${(w + 2).toFixed(1)}px;height:3px;`
           + 'background:#EF2B2B;border-radius:2px;pointer-events:none;z-index:4;';
         // '경고'는 밑줄 오른쪽, 깜빡이지 않음
-        const tag = document.createElement('div'); tag.setAttribute(WARN, ''); tag.setAttribute('aria-hidden', 'true'); tag.className = 'tce-warn-t';
-        tag.style.cssText = `position:absolute;left:${(Math.max(x + w, lineEnd(n, q)) + 4).toFixed(1)}px;top:${(y + h - 7).toFixed(1)}px;pointer-events:none;z-index:5;`;   // 밑줄 오른쪽 끝에
+        const tag = document.createElement('div'); tag.setAttribute(WARN, ''); tag.setAttribute('aria-hidden', 'true'); tag.className = 'tce-warn-t'; tag.textContent = '경고';
+        tag.style.cssText = 'display:block;font:800 10px/1 "Pretendard",-apple-system,"Malgun Gothic",sans-serif;color:#fff;background:#EF2B2B;border-radius:5px;padding:2px 4px;white-space:nowrap;box-shadow:0 2px 6px rgba(239,43,43,.4);';
+        tag.style.cssText += `;position:absolute;left:${(Math.max(x + w, lineEnd(n, q)) + 4).toFixed(1)}px;top:${(y + h - 7).toFixed(1)}px;pointer-events:none;z-index:5;`;   // 밑줄 오른쪽 끝에
         el.appendChild(o); el.appendChild(tag);
       }
     });
@@ -389,12 +399,12 @@
   }
   function textNodes(el) {
     const out = []; const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    for (let n = w.nextNode(); n; n = w.nextNode()) if (n.nodeValue.trim() && !(n.parentElement && n.parentElement.closest('[' + HL + ']'))) out.push(n);
+    for (let n = w.nextNode(); n; n = w.nextNode()) if (n.nodeValue.trim() && !(n.parentElement && n.parentElement.closest('[' + HL + '],' + OURS_SEL))) out.push(n);
     return out;
   }
   function originalText(cell) {
     const l = editedNodes.get(cell);
-    return l ? l.map(x => x.orig).join('').trim() : (cell.textContent || '').trim();
+    return l ? l.map(x => x.orig).join('').trim() : ctext(cell).trim();
   }
   // ✏️ 고친 글자 넣기 — CRM 금액 칸('2,000' 진한 글자 + '만원' 옅은 글자)과 똑같은 모양으로
   //   · "3000만원" / "3,000 만원" / 금액 칸에 숫자만 → 천 단위 쉼표 + 단위는 CRM 단위 글자 모양
@@ -526,12 +536,13 @@
   const BD = 'data-tce-bd';
   (function badgeCss() {
     const st = document.createElement('style'); st.setAttribute('data-tce-ui', '1');
-    st.textContent = '[data-tce-bd]::after,[data-tce-ghost]::after{content:attr(data-t)}[data-tce-bd].tce-drag{opacity:.35}'
+    st.textContent = '[data-tce-bd].tce-drag{opacity:.35}'
       + '@keyframes tceBlink{0%,100%{opacity:1}50%{opacity:.15}}'
       + '.tce-warn{animation:tceBlink 1s ease-in-out infinite}'
-      + '.tce-warn-ci::after{content:"⚠ CI";display:block;font:800 11px/1 "Pretendard",-apple-system,"Malgun Gothic",sans-serif;color:#fff;background:#EF2B2B;border-radius:6px;padding:3px 6px;white-space:nowrap;box-shadow:0 2px 6px rgba(239,43,43,.4)}'
-      + '.tce-warn-t::after{content:"경고";display:block;font:800 10px/1 "Pretendard",-apple-system,"Malgun Gothic",sans-serif;color:#fff;background:#EF2B2B;border-radius:5px;padding:2px 4px;white-space:nowrap;box-shadow:0 2px 6px rgba(239,43,43,.4)}'
-      + 'html[data-sdh-capturing] .tce-warn{animation:none!important;opacity:1!important}';
+      // 1차 상담 중에는 TA(자동 경고) 표시를 반투명으로 — 그 위에 뱃지·사선을 새로 올림
+      + 'html[data-tce-consult] .tce-warn,html[data-tce-consult] .tce-warn-t,html[data-tce-consult] [data-tce-bd="auto"]{opacity:.28!important;animation:none!important}'
+      + 'html[data-sdh-capturing] .tce-warn{animation:none!important}'
+      + 'html[data-sdh-capturing]:not([data-tce-consult]) .tce-warn{opacity:1!important}';
     (document.head || document.documentElement).appendChild(st);
   })();
   function badgeStyle(k) { return BADGES.find(b => b.k === k) || BADGES[3]; }
@@ -545,7 +556,7 @@
     const auto = idx === 'auto';   // 자동 뱃지(최대 3배 인상 등) — 누르거나 옮길 수 없음
     const el = document.createElement('div');
     el.setAttribute(BD, String(idx)); el.setAttribute('aria-hidden', 'true');
-    el.setAttribute('data-t', b.t || st.t);
+    el.setAttribute('data-t', b.t || st.t); el.textContent = b.t || st.t;   // 실제 글자 (이미지 복사에도 똑같이 나오게)
     el.style.cssText = `position:absolute;z-index:3;top:50%;transform:translateY(-50%);height:${h}px;left:0;box-sizing:border-box;`
       + `display:flex;align-items:center;padding:0 ${Math.round(h * 0.38)}px;border-radius:${Math.round(h * 0.32)}px;`
       + `background:${st.bg};color:${st.fg};box-shadow:inset 0 0 0 1px ${st.bd};font:${b.big ? 800 : 700} ${Math.max(11, Math.round(h * (b.big ? 0.58 : 0.5)))}px/1 "Pretendard","Toss Product Sans",-apple-system,"Malgun Gothic",sans-serif;`
@@ -648,6 +659,7 @@
     if (applying) return;
     applying = true;
     try {
+      try { document.documentElement.toggleAttribute('data-tce-consult', !!(enabled && (mode === 'badge' || mode === 'strike'))); } catch (e) {}   // 1차 상담 중 표시
       unWarnAll(); unBadgeAll(); unpaintAll(); restoreEdits(); unhideAll(); hiddenN = 0;
       if (!enabled || !cid) return;
       const badgeQ = [], strikeQ = [];
@@ -670,7 +682,7 @@
             for (let j = 0; j < n; j++) {
               const key = keys[j];
               const cellOf = f => { const r = R[f === 'cov' ? 'name' : f]; return r ? r.p.prod[j] : null; };
-              const txt = f => { const c = cellOf(f); return c ? (c.textContent || '').trim() : ''; };
+              const txt = f => { const c = cellOf(f); return c ? ctext(c).trim() : ''; };
               const name = txt('name');
               if (excl.some(w => wHas(name, w))) continue;   // 제외 상품(예: 자동차보험)
               const num = s0 => { const m = String(s0).replace(/,/g, '').match(/\d+(?:\.\d+)?/); return m ? +m[0] : null; };
@@ -715,9 +727,9 @@
             const nmR = pt.rows.find(x => /^보험명$/.test(x.p.label.trim())) || pt.rows.find(x => x.tr === pt.t.querySelector('tr'));
             const dtR = pt.rows.find(x => nsp(x.p.label) === '계약일');
             if (nmR && dtR) nmR.p.prod.forEach((nc, j) => {
-              const name = (nc.textContent || '').trim();
+              const name = ctext(nc).trim();
               if (!/실손|실비/.test(name) && !/실손의료|실비/.test(covText.get(name) || '')) return;
-              const g = silsonGen((dtR.p.prod[j] || {}).textContent || ''); if (!g) return;
+              const g = silsonGen(ctext(dtR.p.prod[j])); if (!g) return;
               const cc = cmRow.p.prod[j]; if (cc) badgeQ.push([cc, { c: 'rec', t: `🩺 ${g} 실비`, pos: 'a', big: true }, 'auto']);
             });
           }
@@ -827,7 +839,7 @@
   function openEditor(cell, loc) {
     closeEditor();
     const prevEd = data.edits.find(x => x.sec === loc.sec && x.row === loc.row && x.col === loc.col);
-    const cur = prevEd ? prevEd.text : (cell.textContent || '').trim();
+    const cur = prevEd ? prevEd.text : ctext(cell).trim();
     edColor = prevEd && prevEd.color ? prevEd.color : '';
     const orig = originalText(cell);
     const cs = getComputedStyle(cell);
@@ -1142,9 +1154,9 @@
       });
       if (!slots.cnt) return;
       const orig = k => slots[k] ? num(sumOrig.has(slots[k]) ? sumOrig.get(slots[k]) : slots[k].nodeValue) : null;
-      const M = prem.map(r => tds(r).map(c => num(c.textContent)));
+      const M = prem.map(r => tds(r).map(c => num(ctext(c))));
       const payR = rowOf('납입여부'), stR = rowOf('계약상태');
-      const pay = payR ? tds(payR).map(c => c.textContent.trim()) : [], st = stR ? tds(stR).map(c => c.textContent.trim()) : [];
+      const pay = payR ? tds(payR).map(c => ctext(c).trim()) : [], st = stR ? tds(stR).map(c => ctext(c).trim()) : [];
       const rulesC = [
         () => true,
         j => !/납입\s*종료|완납/.test(pay[j] || ''),
@@ -1332,7 +1344,8 @@
     const wk = hs.map((h, i) => !warnKeys.has(ord[i]) ? '' : ('⚠ 경고' + (tagKeys.has(ord[i]) ? ' · ' + [...tagKeys.get(ord[i])].join(' · ') : '')));
     // 숨긴 보험(빼기·만 보기)은 번호에서 빼고, 보이는 보험만 1,2,3… 차례로 번호를 매긴다
     const visIdx = []; const ordOf = hs.map((h, i) => { if (!shownCell(h)) return -1; visIdx.push(i); return visIdx.length - 1; });
-    const sig = hs.length + '#' + numEdit + '#' + (numBusy ? 1 : 0) + '#' + wk.join('|') + '#' + ordOf.join(',');
+    const consult = mode === 'badge' || mode === 'strike';
+    const sig = hs.length + '#' + numEdit + '#' + (numBusy ? 1 : 0) + '#' + wk.join('|') + '#' + ordOf.join(',') + '#' + consult;
     if (numRoot.__sig === sig) { placeNums(); return; }
     numRoot.__sig = sig;
     numRoot.innerHTML = `<style>
@@ -1362,7 +1375,7 @@
           ? `<span class="ed" data-k="${i}" contenteditable="true" spellcheck="false" title="옮길 번호를 쓰고 Enter (Esc 취소)">${o + 1}</span>`
           : `<button class="n" data-k="${i}" ${dis} title="눌러서 번호를 바꾸면 그 자리로 옮깁니다">${o + 1}</button>`)
         + `<button class="ar" data-mv="${i}:1" ${last || numBusy ? 'disabled' : ''} title="오른쪽으로 한 칸">▶</button>`
-        + (wk[i] ? `<i class="wt">${wk[i].replace(/</g, '&lt;')}</i>` : '') + '</div>';
+        + (wk[i] ? `<i class="wt"${consult ? ' style="opacity:.28"' : ''}>${wk[i].replace(/</g, '&lt;')}</i>` : '') + '</div>';
     }).join('');
     placeNums();
     numRoot.querySelectorAll('[data-mv]').forEach(b => b.addEventListener('click', ev => {
