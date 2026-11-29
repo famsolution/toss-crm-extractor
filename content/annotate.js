@@ -1467,7 +1467,7 @@
   window.addEventListener('scroll', () => drawNums(), true);
   window.addEventListener('resize', () => drawNums());
 
-  let moreOpen = false, lastWarnN = -1, warnShownN = 0;
+  let moreOpen = false, lastWarnN = -1, warnShownN = 0, taOpen = false;   // taOpen: 'TA' 를 눌러 경고 상품 버튼을 펼쳤는가
   function renderBar() {
     if (!onCover()) { if (barHost) barHost.remove(); barHost = null; return; }
     ensureBar();
@@ -1515,6 +1515,8 @@
       .hr{height:1px;background:#EEF0F4;margin:0 -2px}
       .tools{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}
       .top{display:flex;gap:8px;align-items:center}
+      .ta{border:0;height:38px;min-width:52px;padding:0 16px;border-radius:99px;font-weight:900;font-size:14px;letter-spacing:.5px;color:#fff;background:linear-gradient(135deg,#F43F5E,#E11D2E);cursor:pointer;box-shadow:0 8px 22px rgba(225,29,46,.4)}
+      .ta:hover{filter:brightness(1.06)}
       .an{border:0;height:38px;padding:0 14px;border-radius:99px;font-weight:800;font-size:13px;color:#1F2937;background:#fff;cursor:pointer;white-space:nowrap;box-shadow:0 1px 2px rgba(17,24,39,.06),0 8px 22px rgba(17,24,39,.14),inset 0 0 0 1.5px #D1D5DB;margin-left:-4px}
       .an:hover,.an.sel{background:#1F2937;color:#fff;box-shadow:0 8px 22px rgba(17,24,39,.3)}
       .wside{border:0;height:38px;padding:0 12px;border-radius:99px;font-weight:800;font-size:12.5px;color:#E11D2E;background:#fff;cursor:pointer;white-space:nowrap;box-shadow:0 1px 2px rgba(17,24,39,.06),0 8px 22px rgba(225,29,46,.18),inset 0 0 0 1.5px #FCA5A5;margin-left:-4px}
@@ -1557,8 +1559,8 @@
       .t{font-size:12.5px;font-weight:600;background:rgba(31,35,48,.94);backdrop-filter:blur(8px);color:#fff;border-radius:12px;padding:8px 13px;opacity:0;transform:translateY(-4px);transition:opacity .25s,transform .25s;max-width:320px;box-shadow:0 10px 28px rgba(17,24,39,.3);pointer-events:none}
     </style>
       <div class="w">
-        <div class="top">${enabled ? `<button class="wb" data-a="warnleft" ${warnShownN ? '' : 'disabled'} title="화면에 보이는 경고 상품 ${warnShownN}개 — 누르면 표 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 (Ctrl+Z 로 되돌리기)">⚠ 경고 상품 <b>${warnShownN}개</b></button><button class="wside" data-a="warnside" title="모을 쪽 바꾸기 — 지금: ${warnSide === 'R' ? '오른쪽' : '왼쪽'}">${warnSide === 'R' ? '오른쪽 ▶' : '◀ 왼쪽'}</button>` : ''}
-        ${enabled ? `<button class="an ${mode === 'badge' || mode === 'strike' ? 'sel' : ''}" data-a="analysis" title="보장분석 도구 — 유지·경고·확인·주의 뱃지, 보험료 사선">📊 보장분석</button>` : ''}${enabled ? '<button class="ws" data-a="wsettings" title="경고 조건 설정 (추가·수정·삭제)">⚙</button>' : ''}<button class="fab ${mode ? 'on' : ''} ${!enabled ? 'off' : ''}" data-a="toggle"><i>${fabIcon}</i>${fabLabel}</button></div>
+        <div class="top">${enabled && !taOpen ? '<button class="ta" data-a="ta" title="눌러서 경고 상품 보기">TA</button>' : ''}${enabled && taOpen ? `<button class="wb" data-a="warnleft" ${warnShownN ? '' : 'disabled'} title="화면에 보이는 경고 상품 ${warnShownN}개 — 누르면 표 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 (Ctrl+Z 로 되돌리기)">⚠ 경고 상품 <b>${warnShownN}개</b></button><button class="wside" data-a="warnside" title="모을 쪽 바꾸기 — 지금: ${warnSide === 'R' ? '오른쪽' : '왼쪽'}">${warnSide === 'R' ? '오른쪽 ▶' : '◀ 왼쪽'}</button>` : ''}
+        ${enabled ? `<button class="an ${mode === 'badge' || mode === 'strike' ? 'sel' : ''}" data-a="analysis" title="1차 상담 도구 — 유지·경고·확인·주의 뱃지, 보험료 사선">📊 1차 상담</button>` : ''}${enabled ? '<button class="ws" data-a="wsettings" title="경고 조건 설정 (추가·수정·삭제)">⚙</button>' : ''}<button class="fab ${mode ? 'on' : ''} ${!enabled ? 'off' : ''}" data-a="toggle"><i>${fabIcon}</i>${fabLabel}</button></div>
         ${barOpen ? `<div class="p">
           ${enabled ? `
           <div class="tools">
@@ -1608,10 +1610,11 @@
     const a = e.currentTarget.dataset.a;
     if (a === 'toggle') { barOpen = !barOpen; renderBar(); return; }
     if (a === 'more') { moreOpen = !moreOpen; renderBar(); return; }
+    if (a === 'ta') { taOpen = true; renderBar(); return; }
     if (a === 'warnleft') { warnLeft(); return; }
     if (a === 'warnside') { warnSide = warnSide === 'R' ? 'L' : 'R'; try { chrome.storage.local.set({ anno_warn_side: warnSide }); } catch (x) {} renderBar(); toast(`⚠ 경고 보험을 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 — '⚠ 경고 상품'을 누르세요`); return; }
     if (a === 'wsettings') { openWarnSettings(); return; }
-    if (a === 'analysis') { mode = 'badge'; closeEditor(); barOpen = true; applyAll(); renderBar(); toast('📊 보장분석 — 뱃지(유지·경고·확인·주의)를 고르고 칸을 누르세요 · ⟋ 사선은 보험료 칸에'); return; }
+    if (a === 'analysis') { mode = 'badge'; closeEditor(); barOpen = true; applyAll(); renderBar(); toast('📊 1차 상담 — 뱃지(유지·경고·확인·주의)를 고르고 칸을 누르세요 · ⟋ 사선은 보험료 칸에'); return; }
     if (a === 'warn') { warnOn = !warnOn; try { chrome.storage.local.set({ anno_warn: warnOn }); } catch (x) {} applyAll(); renderBar(); return; }
     if (a === 'diffleft') { diffLeft = !diffLeft; try { chrome.storage.local.set({ anno_diff_left: diffLeft }); } catch (x) {} renderBar(); if (diffLeft) { autoFixes = 0; replayOrder(); } return; }
     if (a === 'dv-all' || a === 'dv-hide' || a === 'dv-only') {
