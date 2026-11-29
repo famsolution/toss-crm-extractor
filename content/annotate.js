@@ -32,7 +32,7 @@
 
   let enabled = true;
   let cid = '';                       // 고객 번호 (주소 끝 숫자)
-  let data = { hl: [], edits: [], order: null, badges: [], strikes: [] };   // 이 고객 저장분
+  let data = { hl: [], edits: [], order: null, badges: [], strikes: [], circles: [] };   // 이 고객 저장분
   let rules = [];                     // 공통 규칙 [{sec,row,color}]
   let curBadge = 's-keep', customBadge = '';   // 🏷 뱃지 모드에서 붙일 꼬리표
   let mode = 'edit';                  // '' | 'hl' | 'edit' — 기본은 글자 수정
@@ -55,7 +55,7 @@
     rules = Array.isArray(st.anno_rules) ? st.anno_rules : [];
     const res = cid ? await send({ action: 'annoLoad', cid }) : null;
     data = (res && res.ok && res.data) || { hl: [], edits: [], order: null };
-    data.hl = data.hl || []; data.edits = data.edits || []; data.badges = data.badges || []; data.strikes = data.strikes || []; data.diffOv = data.diffOv || {}; data.warnOff = data.warnOff || {};
+    data.hl = data.hl || []; data.edits = data.edits || []; data.badges = data.badges || []; data.strikes = data.strikes || []; data.circles = data.circles || []; data.diffOv = data.diffOv || {}; data.warnOff = data.warnOff || {};
   }
   async function saveCustomer() { if (cid) await send({ action: 'annoSave', cid, data }); }
   function saveRules() { try { chrome.storage.local.set({ anno_rules: rules }); } catch (e) {} }
@@ -646,6 +646,45 @@
     ln.setAttribute('stroke', '#EF4444'); ln.setAttribute('stroke-width', '2'); ln.setAttribute('stroke-linecap', 'round');
     sv.appendChild(ln); cell.appendChild(sv);
   }
+  // ◯ 원 — 칸 안의 낱말(예: 30년)에 빨간 원
+  function wordRect(cell, word) {
+    const box = cell.getBoundingClientRect();
+    for (const n of textNodes(cell)) {
+      const i = word ? n.nodeValue.indexOf(word) : -1;
+      const r = document.createRange();
+      if (i >= 0) { r.setStart(n, i); r.setEnd(n, i + word.length); } else if (!word) r.selectNodeContents(n); else continue;
+      const q = r.getBoundingClientRect(); if (q.width > 0) return { q, box };
+    }
+    return null;
+  }
+  function drawCircle(cell, word) {
+    if (getComputedStyle(cell).display === 'none') return;
+    const f = wordRect(cell, word) || wordRect(cell, ''); if (!f) return;
+    if (!cell.hasAttribute('data-tce-bdc')) {
+      cell.setAttribute('data-tce-bdc', cell.style.getPropertyValue('position') || '-');
+      if (getComputedStyle(cell).position === 'static') cell.style.setProperty('position', 'relative');
+    }
+    const { q, box } = f; const k = box.width ? cell.offsetWidth / box.width : 1;
+    const px = Math.max(7, q.height * 0.45), py = Math.max(4, q.height * 0.32);
+    const x = (q.left - box.left) * k - cell.clientLeft - px, y = (q.top - box.top) * k - cell.clientTop - py, w = q.width * k + px * 2, h = q.height * k + py * 2;
+    const NS = 'http://www.w3.org/2000/svg';
+    const sv = document.createElementNS(NS, 'svg'); sv.setAttribute('data-tce-strike', ''); sv.setAttribute('data-tce-circle', ''); sv.setAttribute('aria-hidden', 'true');
+    sv.setAttribute('width', w.toFixed(1)); sv.setAttribute('height', h.toFixed(1)); sv.setAttribute('viewBox', `0 0 ${w.toFixed(1)} ${h.toFixed(1)}`);
+    sv.style.cssText = `position:absolute;left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;pointer-events:none;z-index:4;overflow:visible`;
+    const el = document.createElementNS(NS, 'ellipse');
+    el.setAttribute('cx', (w / 2).toFixed(1)); el.setAttribute('cy', (h / 2).toFixed(1)); el.setAttribute('rx', (w / 2 - 1.5).toFixed(1)); el.setAttribute('ry', (h / 2 - 1.5).toFixed(1));
+    el.setAttribute('fill', 'none'); el.setAttribute('stroke', '#EF4444'); el.setAttribute('stroke-width', '2.5');
+    sv.appendChild(el); cell.appendChild(sv);
+  }
+  // 누른 자리의 낱말 (숫자+년, 또는 띄어쓰기로 나뉜 한 덩어리)
+  function wordAt(cell, x, y) {
+    let r = null; try { r = document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null; } catch (e) {}
+    const n = r && r.startContainer; if (!n || n.nodeType !== 3 || !cell.contains(n)) return '';
+    const v = n.nodeValue, i = r.startOffset;
+    const re = /\d[\d,.]*\s*(?:년|세|만원|원|%)?|[^\s/|·,]+/g; let m;
+    while ((m = re.exec(v))) { if (i >= m.index && i <= m.index + m[0].length) return m[0].trim(); }
+    return '';
+  }
   function unBadgeAll() {
     document.querySelectorAll('[data-tce-strike]').forEach(el => el.remove());
     document.querySelectorAll('[' + BD + ']').forEach(el => el.remove());
@@ -659,10 +698,10 @@
     if (applying) return;
     applying = true;
     try {
-      try { document.documentElement.toggleAttribute('data-tce-consult', !!(enabled && (mode === 'badge' || mode === 'strike'))); } catch (e) {}   // 1차 상담 중 표시
+      try { document.documentElement.toggleAttribute('data-tce-consult', !!(enabled && /^(badge|strike|circle|erase)$/.test(mode))); } catch (e) {}   // 1차 상담 중 표시
       unWarnAll(); unBadgeAll(); unpaintAll(); restoreEdits(); unhideAll(); hiddenN = 0;
       if (!enabled || !cid) return;
-      const badgeQ = [], strikeQ = [];
+      const badgeQ = [], strikeQ = [], circleQ = [];
       if (warnOn) { try { scanCI(); } catch (e) {} }
       roots().forEach(root => {
         const scan = scanRoot(root);
@@ -746,6 +785,7 @@
               if (ed) setCellText(c, ed.text, ed.color);
               data.badges.forEach((b, bi) => { if (b.sec === pt.sec && b.row === p.label && b.col === key) badgeQ.push([c, b, bi]); });
               if ((data.strikes || []).some(x => x.sec === pt.sec && x.row === p.label && x.col === key)) strikeQ.push(c);
+              (data.circles || []).forEach(x => { if (x.sec === pt.sec && x.row === p.label && x.col === key) circleQ.push([c, x.w]); });
             });
           });
         });
@@ -754,6 +794,7 @@
       badgeQ.forEach(([c, b, bi]) => drawBadge(c, b, bi));
       autoCells.forEach(layoutAuto); autoCells.clear();
       strikeQ.forEach(drawStrike);
+      circleQ.forEach(([c, w]) => drawCircle(c, w));
     } finally { setTimeout(() => { applying = false; }, 0); }
     setTimeout(syncWarnCount, 0);
     if (painted.size && document.querySelector('[role="dialog"]')) { setTimeout(scheduleRedraw, 400); setTimeout(scheduleRedraw, 1200); }
@@ -779,7 +820,7 @@
     if (!cell) return true;
     if (cell.closest('[aria-roledescription="sortable"]')) return true;
     // 뱃지·사선·형광펜은 칸 안의 링크·안내 버튼(보험사명 툴팁 등) 위를 눌러도 붙어야 함 — 진짜 입력칸만 CRM 에 넘김
-    const passSel = (mode === 'badge' || mode === 'strike' || mode === 'hl') ? 'input,select,textarea,[contenteditable="true"],[role="combobox"]' : PASS_SEL;
+    const passSel = /^(badge|strike|circle|erase|hl)$/.test(mode) ? 'input,select,textarea,[contenteditable="true"],[role="combobox"]' : PASS_SEL;
     if (e.target.closest && e.target.closest(passSel) && cell.contains(e.target.closest(passSel))) return true;
     const tr = cell.closest('tr'), first = tr && tr.firstElementChild;
     const rowName = first ? (first.textContent || '').trim() : '';
@@ -803,6 +844,8 @@
     else if (mode === 'edit' && !loc.isLabel) openEditor(cell, loc);
     else if (mode === 'badge' && !loc.isLabel) addBadge(cell, loc, e.clientX);
     else if (mode === 'strike' && !loc.isLabel) toggleStrike(loc);
+    else if (mode === 'circle' && !loc.isLabel) toggleCircle(loc, wordAt(cell, e.clientX, e.clientY));
+    else if (mode === 'erase') eraseCell(loc);
   }
   function swallow(e) {
     if (!alive() || !enabled || !mode) return;
@@ -1349,7 +1392,7 @@
     const wk = hs.map((h, i) => !warnKeys.has(ord[i]) ? '' : ('⚠ 경고' + (tagKeys.has(ord[i]) ? ' · ' + [...tagKeys.get(ord[i])].join(' · ') : '')));
     // 숨긴 보험(빼기·만 보기)은 번호에서 빼고, 보이는 보험만 1,2,3… 차례로 번호를 매긴다
     const visIdx = []; const ordOf = hs.map((h, i) => { if (!shownCell(h)) return -1; visIdx.push(i); return visIdx.length - 1; });
-    const consult = mode === 'badge' || mode === 'strike';
+    const consult = /^(badge|strike|circle|erase)$/.test(mode);
     const sig = hs.length + '#' + numEdit + '#' + (numBusy ? 1 : 0) + '#' + wk.join('|') + '#' + ordOf.join(',') + '#' + consult;
     if (numRoot.__sig === sig) { placeNums(); return; }
     numRoot.__sig = sig;
@@ -1432,7 +1475,6 @@
   }
   // 경고 보험을 모을 쪽 — 'L' 왼쪽(기본) / 'R' 오른쪽
   let warnSide = 'L';
-  try { chrome.storage.local.get(['anno_warn_side'], v => { if (v && v.anno_warn_side === 'R') { warnSide = 'R'; renderBar(); } }); } catch (e) {}
   async function warnLeft(sideOverride) {
     const side = sideOverride || warnSide;
     const cur = currentOrder();
@@ -1491,8 +1533,8 @@
     if (!onCover()) { if (barHost) barHost.remove(); barHost = null; return; }
     ensureBar();
     const ordered = Array.isArray(data.order) && data.order.length;
-    const fabLabel = !enabled ? '표시 꺼짐' : mode === 'hl' ? '형광펜 사용 중' : mode === 'edit' ? '글자 수정 중' : mode === 'badge' ? '뱃지 붙이는 중' : mode === 'strike' ? '사선 긋는 중' : '표시 도구';
-    const fabIcon = !enabled ? '⏻' : mode === 'edit' ? '✏️' : mode === 'badge' ? '🏷' : mode === 'strike' ? '⟋' : '🖍';
+    const fabLabel = !enabled ? '표시 꺼짐' : mode === 'hl' ? '형광펜 사용 중' : mode === 'edit' ? '글자 수정 중' : mode === 'badge' ? '뱃지 붙이는 중' : mode === 'strike' ? '사선 긋는 중' : mode === 'circle' ? '원 그리는 중' : mode === 'erase' ? '지우는 중' : '표시 도구';
+    const fabIcon = !enabled ? '⏻' : mode === 'edit' ? '✏️' : mode === 'badge' ? '🏷' : mode === 'strike' ? '⟋' : mode === 'circle' ? '◯' : mode === 'erase' ? '🧽' : '🖍';
     barRoot.innerHTML = `<style>
       :host{all:initial}
       *{box-sizing:border-box}
@@ -1532,7 +1574,7 @@
       .sw.sel{box-shadow:0 0 0 2px #fff,0 0 0 4px #6366F1}
       .hint{font-size:12px;color:#4B5163;line-height:1.6;background:linear-gradient(180deg,#F7F7FF,#F3F4FB);border-radius:12px;padding:9px 11px;box-shadow:inset 0 0 0 1px #E8E9F7}
       .hr{height:1px;background:#EEF0F4;margin:0 -2px}
-      .tools{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}
+      .tools{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
       .top{display:flex;gap:8px;align-items:center}
       .ta{border:0;height:38px;min-width:52px;padding:0 16px;border-radius:99px;font-weight:900;font-size:14px;letter-spacing:.5px;color:#fff;background:linear-gradient(135deg,#F43F5E,#E11D2E);cursor:pointer;box-shadow:0 8px 22px rgba(225,29,46,.4)}
       .ta:hover{filter:brightness(1.06)}
@@ -1578,8 +1620,8 @@
       .t{font-size:12.5px;font-weight:600;background:rgba(31,35,48,.94);backdrop-filter:blur(8px);color:#fff;border-radius:12px;padding:8px 13px;opacity:0;transform:translateY(-4px);transition:opacity .25s,transform .25s;max-width:320px;box-shadow:0 10px 28px rgba(17,24,39,.3);pointer-events:none}
     </style>
       <div class="w">
-        <div class="top">${enabled && !taOpen ? '<button class="ta" data-a="ta" title="눌러서 경고 상품 보기">TA</button>' : ''}${enabled && taOpen ? `<button class="wb" data-a="warnleft" ${warnShownN ? '' : 'disabled'} title="화면에 보이는 경고 상품 ${warnShownN}개 — 누르면 표 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 (Ctrl+Z 로 되돌리기)">⚠ 경고 상품 <b>${warnShownN}개</b></button><button class="wside" data-a="warnside" title="모을 쪽 바꾸기 — 지금: ${warnSide === 'R' ? '오른쪽' : '왼쪽'}">${warnSide === 'R' ? '오른쪽 ▶' : '◀ 왼쪽'}</button>` : ''}
-        ${enabled ? `<button class="an ${mode === 'badge' || mode === 'strike' ? 'sel' : ''}" data-a="analysis" title="1차 상담 도구 — 유지·경고·확인·주의 뱃지, 보험료 사선">📊 1차 상담</button>` : ''}${enabled ? '<button class="ws" data-a="wsettings" title="경고 조건 설정 (추가·수정·삭제)">⚙</button>' : ''}<button class="fab ${mode ? 'on' : ''} ${!enabled ? 'off' : ''}" data-a="toggle"><i>${fabIcon}</i>${fabLabel}</button></div>
+        <div class="top">${enabled && !taOpen ? '<button class="ta" data-a="ta" title="눌러서 경고 상품 보기">TA</button>' : ''}${enabled && taOpen ? `<button class="wb" data-a="warnleft" ${warnShownN ? '' : 'disabled'} title="화면에 보이는 경고 상품 ${warnShownN}개 — 누르면 표 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 (Ctrl+Z 로 되돌리기)">⚠ 경고 상품 <b>${warnShownN}개</b></button>` : ''}
+        ${enabled ? `<button class="an ${/^(badge|strike|circle|erase)$/.test(mode) ? 'sel' : ''}" data-a="analysis" title="1차 상담 도구 — 유지·경고·확인·주의 뱃지, 보험료 사선">📊 1차 상담</button>` : ''}${enabled ? '<button class="ws" data-a="wsettings" title="경고 조건 설정 (추가·수정·삭제)">⚙</button>' : ''}<button class="fab ${mode ? 'on' : ''} ${!enabled ? 'off' : ''}" data-a="toggle"><i>${fabIcon}</i>${fabLabel}</button></div>
         ${barOpen ? `<div class="p">
           ${enabled ? `
           <div class="tools">
@@ -1588,6 +1630,8 @@
             <button data-a="mode-edit" class="${mode === 'edit' ? 'sel' : ''}"><i>✏️</i>글자</button>
             <button data-a="mode-badge" class="${mode === 'badge' ? 'sel' : ''}"><i>🏷</i>뱃지</button>
             <button data-a="mode-strike" class="${mode === 'strike' ? 'sel' : ''}"><i style="color:#EF4444;font-weight:900">⟋</i>사선</button>
+            <button data-a="mode-circle" class="${mode === 'circle' ? 'sel' : ''}"><i style="color:#EF4444;font-weight:900">◯</i>원</button>
+            <button data-a="mode-erase" class="${mode === 'erase' ? 'sel' : ''}"><i>🧽</i>지우기</button>
           </div>
           ${mode === 'badge' ? `
           <div class="r bds">${['s-keep', 's-warn', 's-check', 's-care', 'rec', 'note', 'end'].map(k => BADGES.find(b => b.k === k)).map(b => `<button class="bdg ${curBadge === b.k ? 'sel' : ''}" data-a="bd-${b.k}" style="background:${b.bg};color:${b.fg};box-shadow:inset 0 0 0 1px ${b.bd}">${b.t}</button>`).join('')}</div>
@@ -1597,6 +1641,8 @@
           <div class="r">${COLORS.map(c => `<button class="sw ${curColor === c.k ? 'sel' : ''}" data-a="c-${c.k}" title="${c.name}" style="background:${c.bg}"></button>`).join('')}
             <button data-a="c-x" class="sw er ${curColor === 'x' ? 'sel' : ''}" title="지우개 — 누른 칸의 색 지우기">🧽</button></div>
           <div class="tip">칸을 누르거나 <b>끌어서</b> 칠해요 · 줄 이름은 줄 전체<br>칠한 칸 <b>오른쪽 클릭</b> → 색 바꾸기·삭제${scope === 'all' ? ' · <b>모든 고객</b>' : ''}</div>` : ''}
+          ${mode === 'circle' ? `<div class="tip">'30년' 같은 글자를 누르면 <b>빨간 원</b> · 한 번 더 누르면 지움</div>` : ''}
+          ${mode === 'erase' ? `<div class="tip">칸을 누르면 그 칸에 넣은 <b>뱃지·사선·원·형광펜</b>을 지워요</div>` : ''}
           ${mode === 'strike' ? `<div class="tip">보험료 칸을 누르면 <b>빨간 사선</b> · 한 번 더 누르면 지움</div>` : ''}
           ${mode === 'edit' ? `<div class="tip">칸을 누르고 입력 → <b>Enter</b> · 색은 칸 아래에서</div>` : ''}
           ${!mode ? `<div class="tip">표를 눌러도 아무것도 바뀌지 않아요</div>` : ''}
@@ -1650,6 +1696,8 @@
     else if (a === 'mode-edit') { mode = 'edit'; applyAll(); }
     else if (a === 'mode-badge') { mode = 'badge'; closeEditor(); applyAll(); }
     else if (a === 'mode-strike') { mode = 'strike'; closeEditor(); applyAll(); }
+    else if (a === 'mode-circle') { mode = 'circle'; closeEditor(); applyAll(); }
+    else if (a === 'mode-erase') { mode = 'erase'; closeEditor(); applyAll(); }
     else if (a.startsWith('bd-')) curBadge = a.slice(3);
     else if (a === 'mode-off') { mode = ''; closeEditor(); applyAll(); }
     else if (a.startsWith('c-')) curColor = a.slice(2);
@@ -1672,7 +1720,7 @@
       snapshot();
       if (a !== 'clr-ed') data.hl = [];
       if (a !== 'clr-hl') data.edits = [];
-      if (a === 'clr-all') { data.order = null; data.badges = []; data.strikes = []; }
+      if (a === 'clr-all') { data.order = null; data.badges = []; data.strikes = []; data.circles = []; }
       await saveCustomer(); applyAll(); toast('원래대로 했습니다 (↶ 로 되돌릴 수 있음)');
     }
     else if (a === 'clr-rules') {
@@ -1727,6 +1775,24 @@
     applyAll();
   }
 
+  async function toggleCircle(loc, word) {
+    snapshot();
+    const i = data.circles.findIndex(x => x.sec === loc.sec && x.row === loc.row && x.col === loc.col && x.w === word);
+    if (i >= 0) data.circles.splice(i, 1); else data.circles.push({ sec: loc.sec, row: loc.row, col: loc.col, w: word });
+    await saveCustomer(); applyAll();
+    toast(i >= 0 ? '◯ 원을 지웠습니다' : `◯ '${word || '칸 글자'}'에 원을 그렸습니다 (Ctrl+Z 로 되돌리기)`);
+  }
+  // 🧽 지우기 — 그 칸(줄 이름 칸이면 그 줄 전체)에 넣은 뱃지·사선·원·형광펜
+  async function eraseCell(loc) {
+    const hit = x => x.sec === loc.sec && x.row === loc.row && (loc.isLabel || x.col === loc.col);
+    const n = data.badges.filter(hit).length + data.strikes.filter(hit).length + data.circles.filter(hit).length + data.hl.filter(x => x.sec === loc.sec && x.row === loc.row && (loc.isLabel || x.col === loc.col || x.col === '*')).length;
+    if (!n) { toast('이 칸에는 지울 표시가 없습니다'); return; }
+    snapshot();
+    data.badges = data.badges.filter(x => !hit(x)); data.strikes = data.strikes.filter(x => !hit(x)); data.circles = data.circles.filter(x => !hit(x));
+    data.hl = data.hl.filter(x => !(x.sec === loc.sec && x.row === loc.row && (loc.isLabel || x.col === loc.col || x.col === '*')));
+    await saveCustomer(); applyAll(); renderBar();
+    toast(`🧽 ${n}개를 지웠습니다 (Ctrl+Z 로 되돌리기)`);
+  }
   async function toggleStrike(loc) {
     snapshot();
     const i = data.strikes.findIndex(x => x.sec === loc.sec && x.row === loc.row && x.col === loc.col);
