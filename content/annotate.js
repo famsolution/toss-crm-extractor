@@ -668,7 +668,7 @@
     const px = Math.max(7, q.height * 0.45), py = Math.max(4, q.height * 0.32);
     const x = (q.left - box.left) * k - cell.clientLeft - px, y = (q.top - box.top) * k - cell.clientTop - py, w = q.width * k + px * 2, h = q.height * k + py * 2;
     const NS = 'http://www.w3.org/2000/svg';
-    const sv = document.createElementNS(NS, 'svg'); sv.setAttribute('data-tce-strike', ''); sv.setAttribute('data-tce-circle', ''); sv.setAttribute('aria-hidden', 'true');
+    const sv = document.createElementNS(NS, 'svg'); sv.setAttribute('data-tce-strike', ''); sv.setAttribute('data-tce-circle', word || ''); sv.setAttribute('aria-hidden', 'true');
     sv.setAttribute('width', w.toFixed(1)); sv.setAttribute('height', h.toFixed(1)); sv.setAttribute('viewBox', `0 0 ${w.toFixed(1)} ${h.toFixed(1)}`);
     sv.style.cssText = `position:absolute;left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;pointer-events:none;z-index:4;overflow:visible`;
     const el = document.createElementNS(NS, 'ellipse');
@@ -845,7 +845,7 @@
     else if (mode === 'badge' && !loc.isLabel) addBadge(cell, loc, e.clientX);
     else if (mode === 'strike' && !loc.isLabel) toggleStrike(loc);
     else if (mode === 'circle' && !loc.isLabel) toggleCircle(loc, wordAt(cell, e.clientX, e.clientY));
-    else if (mode === 'erase') eraseCell(loc);
+    else if (mode === 'erase') { if (loc.isLabel) eraseCell(loc); else eraseAt(cell, loc, e.clientX, e.clientY); }
   }
   function swallow(e) {
     if (!alive() || !enabled || !mode) return;
@@ -1642,7 +1642,7 @@
             <button data-a="c-x" class="sw er ${curColor === 'x' ? 'sel' : ''}" title="지우개 — 누른 칸의 색 지우기">🧽</button></div>
           <div class="tip">칸을 누르거나 <b>끌어서</b> 칠해요 · 줄 이름은 줄 전체<br>칠한 칸 <b>오른쪽 클릭</b> → 색 바꾸기·삭제${scope === 'all' ? ' · <b>모든 고객</b>' : ''}</div>` : ''}
           ${mode === 'circle' ? `<div class="tip">'30년' 같은 글자를 누르면 <b>빨간 원</b> · 한 번 더 누르면 지움</div>` : ''}
-          ${mode === 'erase' ? `<div class="tip">칸을 누르면 그 칸에 넣은 <b>뱃지·사선·원·형광펜</b>을 지워요</div>` : ''}
+          ${mode === 'erase' ? `<div class="tip">지울 <b>뱃지·사선·원·형광펜</b>을 직접 누르면 그것만 지워요 · 줄 이름 칸을 누르면 그 줄 전체</div>` : ''}
           ${mode === 'strike' ? `<div class="tip">보험료 칸을 누르면 <b>빨간 사선</b> · 한 번 더 누르면 지움</div>` : ''}
           ${mode === 'edit' ? `<div class="tip">칸을 누르고 입력 → <b>Enter</b> · 색은 칸 아래에서</div>` : ''}
           ${!mode ? `<div class="tip">표를 눌러도 아무것도 바뀌지 않아요</div>` : ''}
@@ -1782,7 +1782,48 @@
     await saveCustomer(); applyAll();
     toast(i >= 0 ? '◯ 원을 지웠습니다' : `◯ '${word || '칸 글자'}'에 원을 그렸습니다 (Ctrl+Z 로 되돌리기)`);
   }
-  // 🧽 지우기 — 그 칸(줄 이름 칸이면 그 줄 전체)에 넣은 뱃지·사선·원·형광펜
+  // 🧽 지우기 — 누른 표시 하나만 지움 (뱃지·사선·원 → 없으면 그 칸의 형광펜)
+  function eraseHit(cell, x, y) {
+    if (!cell) return null;
+    const pad = 5; let best = null, bestA = Infinity;
+    cell.querySelectorAll('[data-tce-bd]:not([data-tce-bd="auto"]),[data-tce-strike]').forEach(el => {
+      const r = el.getBoundingClientRect();
+      if (x < r.left - pad || x > r.right + pad || y < r.top - pad || y > r.bottom + pad) return;
+      const a = r.width * r.height; if (a < bestA) { bestA = a; best = el; }
+    });
+    if (best) return best;
+    const ov = Array.prototype.find.call(cell.children, c => c.hasAttribute(HL));
+    if (ov) for (const d of ov.children) { const r = d.getBoundingClientRect(); if (x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad) return ov; }
+    return null;
+  }
+  async function eraseAt(cell, loc, x, y) {
+    const el = eraseHit(cell, x, y);
+    if (!el) { toast('🧽 지울 뱃지·사선·원·형광펜을 직접 눌러 주세요'); return; }
+    const same = v => v.sec === loc.sec && v.row === loc.row && v.col === loc.col;
+    let msg = '';
+    snapshot();
+    if (el.hasAttribute(BD)) { const i = Number(el.getAttribute(BD)); const b = data.badges[i]; if (!b) return; data.badges.splice(i, 1); msg = `🏷 '${b.t}' 뱃지`; }
+    else if (el.hasAttribute('data-tce-circle')) { const w = el.getAttribute('data-tce-circle'); const i = data.circles.findIndex(v => same(v) && (v.w || '') === w); if (i < 0) return; data.circles.splice(i, 1); msg = '◯ 원'; }
+    else if (el.hasAttribute('data-tce-strike')) { data.strikes = data.strikes.filter(v => !same(v)); msg = '⟋ 사선'; }
+    else { data.hl = data.hl.filter(v => !(v.sec === loc.sec && v.row === loc.row && (v.col === loc.col || v.col === '*'))); msg = '🖍 형광펜'; }
+    eraseHover(null);
+    await saveCustomer(); applyAll(); renderBar();
+    toast(`🧽 ${msg}을 지웠습니다 (Ctrl+Z 로 되돌리기)`);
+  }
+  // 지우기 모드에서 마우스를 올린 표시를 빨간 점선으로 미리 보여 줌
+  let erHov = null;
+  function eraseHover(el) {
+    if (erHov === el) return;
+    const set = (t, on) => { const list = t.hasAttribute(HL) ? Array.from(t.children) : [t]; list.forEach(n => { n.style.outline = on ? '2px dashed #EF4444' : ''; n.style.outlineOffset = on ? '2px' : ''; }); };
+    if (erHov && erHov.isConnected) set(erHov, false);
+    erHov = el; if (el) set(el, true);
+  }
+  document.addEventListener('pointermove', ev => {
+    if (!enabled || mode !== 'erase' || !alive()) { if (erHov) eraseHover(null); return; }
+    const cell = ev.target && ev.target.closest && ev.target.closest('td,th');
+    eraseHover(cell && cell.closest('table') ? eraseHit(cell, ev.clientX, ev.clientY) : null);
+  }, true);
+  // 🧽 줄 이름 칸을 누르면 그 줄 전체에 넣은 뱃지·사선·원·형광펜
   async function eraseCell(loc) {
     const hit = x => x.sec === loc.sec && x.row === loc.row && (loc.isLabel || x.col === loc.col);
     const n = data.badges.filter(hit).length + data.strikes.filter(hit).length + data.circles.filter(hit).length + data.hl.filter(x => x.sec === loc.sec && x.row === loc.row && (loc.isLabel || x.col === loc.col || x.col === '*')).length;
