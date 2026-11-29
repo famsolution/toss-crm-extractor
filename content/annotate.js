@@ -1367,6 +1367,9 @@
     hs.forEach((h, i) => { if (ord[i] && warnKeys.has(ord[i]) && shownCell(h)) out.add(ord[i]); });
     return out;
   }
+  // 경고 보험을 모을 쪽 — 'L' 왼쪽(기본) / 'R' 오른쪽
+  let warnSide = 'L';
+  try { chrome.storage.local.get(['anno_warn_side'], v => { if (v && v.anno_warn_side === 'R') { warnSide = 'R'; renderBar(); } }); } catch (e) {}
   async function warnLeft() {
     const cur = currentOrder();
     if (!cur.length) { toast('⚠ 표가 아직 다 그려지지 않았습니다 — 잠시 뒤 다시 눌러 주세요'); return; }
@@ -1375,8 +1378,10 @@
     // 과납입(25년↑) → 년납 → 년납 특약 → 그 밖의 경고 — 같은 묶음 안에서는 지금 순서 유지
     const w = cur.filter(k => vw.has(k)).map((k, i) => [k, orderKeys.get(k) || 9, i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(x => x[0]);
     if (!w.length) { toast('이 고객은 경고가 붙은 보험이 없습니다'); return; }
-    const target = w.concat(cur.filter(k => !vw.has(k)));
-    if (target.join(',') === cur.join(',')) { toast(`⚠ 경고 보험 ${w.length}개가 이미 왼쪽에 모여 있습니다`); return; }
+    const rest = cur.filter(k => !vw.has(k));
+    const target = warnSide === 'R' ? rest.concat(w) : w.concat(rest);
+    const sideT = warnSide === 'R' ? '오른쪽' : '왼쪽';
+    if (target.join(',') === cur.join(',')) { toast(`⚠ 경고 보험 ${w.length}개가 이미 ${sideT}에 모여 있습니다`); return; }
     numBusy = true; replaying = true; numRoot && (numRoot.__sig = ''); drawNums();
     let ok = false;
     try {
@@ -1384,7 +1389,7 @@
       if (!ok) { for (let i = 0; i < target.length; i++) await moveKeyTo(target[i], i); ok = currentOrder().join(',') === target.join(','); }
     } finally { replaying = false; numBusy = false; }
     const now = currentOrder(); lastOrderSig = now.join(',');
-    if (ok) { snapshot(); data.order = now; await saveCustomer(); toast(`⚠ 경고 보험 ${w.length}개를 왼쪽으로 모았습니다 (Ctrl+Z 로 되돌리기)`); }
+    if (ok) { snapshot(); data.order = now; await saveCustomer(); toast(`⚠ 경고 보험 ${w.length}개를 ${sideT}으로 모았습니다 (Ctrl+Z 로 되돌리기)`); }
     else toast('⚠ 순서를 다 맞추지 못했습니다 — 다시 한 번 눌러 주세요');
     numRoot && (numRoot.__sig = ''); drawNums(); renderBar();
   }
@@ -1465,6 +1470,8 @@
       .hr{height:1px;background:#EEF0F4;margin:0 -2px}
       .tools{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
       .top{display:flex;gap:8px;align-items:center}
+      .wside{border:0;height:38px;padding:0 12px;border-radius:99px;font-weight:800;font-size:12.5px;color:#E11D2E;background:#fff;cursor:pointer;white-space:nowrap;box-shadow:0 1px 2px rgba(17,24,39,.06),0 8px 22px rgba(225,29,46,.18),inset 0 0 0 1.5px #FCA5A5;margin-left:-4px}
+      .wside:hover{background:#FEF2F2}
       .ws{border:0;width:38px;height:38px;border-radius:50%;font-size:17px;background:rgba(255,255,255,.95);color:#4B5163;cursor:pointer;box-shadow:0 1px 2px rgba(17,24,39,.06),0 8px 24px rgba(17,24,39,.14),inset 0 0 0 1px rgba(17,24,39,.08);margin-left:-4px}
       .ws:hover{color:#4F46E5}
       .wb{border:0;border-radius:99px;padding:9px 16px;font-weight:800;font-size:13.5px;color:#fff;background:linear-gradient(135deg,#F43F5E,#E11D2E);box-shadow:0 8px 22px rgba(225,29,46,.4);transition:transform .15s}
@@ -1503,7 +1510,7 @@
       .t{font-size:12.5px;font-weight:600;background:rgba(31,35,48,.94);backdrop-filter:blur(8px);color:#fff;border-radius:12px;padding:8px 13px;opacity:0;transform:translateY(-4px);transition:opacity .25s,transform .25s;max-width:320px;box-shadow:0 10px 28px rgba(17,24,39,.3);pointer-events:none}
     </style>
       <div class="w">
-        <div class="top">${enabled ? `<button class="wb" data-a="warnleft" ${warnShownN ? '' : 'disabled'} title="화면에 보이는 경고 상품 ${warnShownN}개 — 누르면 표 왼쪽으로 모읍니다 (Ctrl+Z 로 되돌리기)">⚠ 경고 상품 <b>${warnShownN}개</b></button>` : ''}
+        <div class="top">${enabled ? `<button class="wb" data-a="warnleft" ${warnShownN ? '' : 'disabled'} title="화면에 보이는 경고 상품 ${warnShownN}개 — 누르면 표 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 (Ctrl+Z 로 되돌리기)">⚠ 경고 상품 <b>${warnShownN}개</b></button><button class="wside" data-a="warnside" title="모을 쪽 바꾸기 — 지금: ${warnSide === 'R' ? '오른쪽' : '왼쪽'}">${warnSide === 'R' ? '오른쪽 ▶' : '◀ 왼쪽'}</button>` : ''}
         ${enabled ? '<button class="ws" data-a="wsettings" title="경고 조건 설정 (추가·수정·삭제)">⚙</button>' : ''}<button class="fab ${mode ? 'on' : ''} ${!enabled ? 'off' : ''}" data-a="toggle"><i>${fabIcon}</i>${fabLabel}</button></div>
         ${barOpen ? `<div class="p">
           ${enabled ? `
@@ -1553,6 +1560,7 @@
     if (a === 'toggle') { barOpen = !barOpen; renderBar(); return; }
     if (a === 'more') { moreOpen = !moreOpen; renderBar(); return; }
     if (a === 'warnleft') { warnLeft(); return; }
+    if (a === 'warnside') { warnSide = warnSide === 'R' ? 'L' : 'R'; try { chrome.storage.local.set({ anno_warn_side: warnSide }); } catch (x) {} renderBar(); toast(`⚠ 경고 보험을 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 — '⚠ 경고 상품'을 누르세요`); return; }
     if (a === 'wsettings') { openWarnSettings(); return; }
     if (a === 'warn') { warnOn = !warnOn; try { chrome.storage.local.set({ anno_warn: warnOn }); } catch (x) {} applyAll(); renderBar(); return; }
     if (a === 'diffleft') { diffLeft = !diffLeft; try { chrome.storage.local.set({ anno_diff_left: diffLeft }); } catch (x) {} renderBar(); if (diffLeft) { autoFixes = 0; replayOrder(); } return; }
