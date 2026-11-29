@@ -213,7 +213,7 @@
     { id: 'x3', on: true, name: '갱신 인상 안내', conds: [{ f: 'renew', op: 'has', v: '갱신형 보험' }, { f: 'name', op: 'not', v: '실손, 실비' }], show: 'badge', at: ['prem'], text: '최대 3배 인상 예정', color: 'warn', count: false, big: true },
     { id: 'conv', on: true, name: '계약 전환 안내', conds: [{ f: 'name', op: 'has', v: '305, 315, 325, 335, 345, 355' }], show: 'badge', at: ['name'], text: '계약 전환 안내 확인 필요', color: 'warn', count: true },
     { id: 'yrs', on: true, name: '100세 기준 납입 연수 (갱신형 보험)', conds: [{ f: 'renew', op: 'has', v: '갱신형 보험' }, { f: 'who', op: 'is', v: '본인' }], show: 'badge', at: ['payYears'], text: '{100-나이}년납', color: 'care', count: false, big: true },
-    { id: 'yrs2', on: true, name: '100세 기준 납입 연수 (갱신형 특약)', conds: [{ f: 'renew', op: 'has', v: '갱신형 특약' }, { f: 'who', op: 'is', v: '본인' }], show: 'badge', at: ['payYears'], text: '{100-나이}년납 특약', color: 'care', count: false, big: true }
+    { id: 'yrs2', on: true, name: '100세 기준 납입 연수 (갱신형 특약)', conds: [{ f: 'renew', op: 'has', v: '갱신형 특약' }, { f: 'who', op: 'is', v: '본인' }], show: 'badge', at: ['payYears'], text: '{100-나이}년납 특약', color: 'note', count: false, big: true }
   ];
   let wRules = JSON.parse(JSON.stringify(DEFAULT_WRULES)), wExcl = '자동차보험';
   try { chrome.storage.local.get(['anno_wrules', 'anno_wexcl', 'anno_wdefs'], v => setTimeout(() => {   // (아래 도우미 함수가 준비된 뒤 실행)
@@ -222,6 +222,7 @@
       // 예전 '100세 기준 납입 연수'(갱신형 보험·특약 함께)를 보험용으로 바꿈 — 특약은 새 조건('N년납 특약')이 맡음
       const old = wRules.find(r => r.id === 'yrs' && (r.conds || []).some(c => c.f === 'renew' && c.op === 'has' && nsp(c.v) === '갱신형'));
       wRules.forEach(r => (r.conds || []).forEach(c => { if (c.f === 'name' && c.op === 'not' && nsp(c.v) === '실손') { c.v = '실손, 실비'; saveWRules(); } }));   // 실비도 실손과 같이 제외
+      { const y2 = wRules.find(r => r.id === 'yrs2'); if (y2 && y2.color === 'care' && !y2.__c2) { y2.color = 'note'; y2.__c2 = 1; saveWRules(); } }   // 'N년납 특약'은 보라색
       wRules.forEach(r => { if (r.text === '{100-나이}년 납입') { r.text = '{100-나이}년납'; saveWRules(); } });   // '53년 납입' → '53년납'
       const x3 = wRules.find(r => r.id === 'x3'); if (x3 && x3.big === undefined) { x3.big = true; saveWRules(); }   // '최대 3배 인상 예정' 크게
       if (old) { const fresh = DEFAULT_WRULES.find(d => d.id === 'yrs'); old.conds = JSON.parse(JSON.stringify(fresh.conds)); old.name = fresh.name; saveWRules(); }
@@ -500,7 +501,8 @@
     { k: 'care', t: '주의', bg: '#FFEDD5', fg: '#C2410C', bd: '#FDBA74' },
     { k: 'keep', t: '유지', bg: '#DCFCE7', fg: '#15803D', bd: '#86EFAC' },
     { k: 'rec', t: '추천', bg: '#DBEAFE', fg: '#1D4ED8', bd: '#93C5FD' },
-    { k: 'end', t: '해지', bg: '#F3F4F6', fg: '#374151', bd: '#D1D5DB' }
+    { k: 'end', t: '해지', bg: '#F3F4F6', fg: '#374151', bd: '#D1D5DB' },
+    { k: 'note', t: '참고', bg: '#EDE9FE', fg: '#6D28D9', bd: '#C4B5FD' }
   ];
   const BD = 'data-tce-bd';
   (function badgeCss() {
