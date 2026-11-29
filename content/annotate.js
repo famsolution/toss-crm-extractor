@@ -212,8 +212,9 @@
     { id: 'new100', on: true, name: '고액 신규 계약', conds: [{ f: 'prem', op: 'ge', v: '100000' }, { f: 'age', op: 'le', v: '3' }], show: 'line', at: ['prem', 'age'] },
     { id: 'x3', on: true, name: '갱신 인상 안내', conds: [{ f: 'renew', op: 'has', v: '갱신형 보험' }, { f: 'name', op: 'not', v: '실손, 실비' }], show: 'badge', at: ['prem'], text: '최대 3배 인상 예정', color: 'warn', count: false, big: true },
     { id: 'conv', on: true, name: '계약 전환 안내', conds: [{ f: 'name', op: 'has', v: '305, 315, 325, 335, 345, 355' }], show: 'badge', at: ['name'], text: '계약 전환 안내 확인 필요', color: 'warn', count: true },
-    { id: 'yrs', on: true, name: '100세 기준 납입 연수 (갱신형 보험)', conds: [{ f: 'renew', op: 'has', v: '갱신형 보험' }, { f: 'who', op: 'is', v: '본인' }], show: 'badge', at: ['payYears'], text: '{100-나이}년납', color: 'care', count: false, big: true },
-    { id: 'yrs2', on: true, name: '100세 기준 납입 연수 (갱신형 특약)', conds: [{ f: 'renew', op: 'has', v: '갱신형 특약' }, { f: 'who', op: 'is', v: '본인' }], show: 'badge', at: ['payYears'], text: '{100-나이}년납 특약', color: 'note', count: false, big: true }
+    { id: 'over25', on: true, name: '보험료 과납입 (납입 25년 이상)', conds: [{ f: 'payYears', op: 'ge', v: '25' }], show: 'badge', at: ['payYears'], text: '보험료 과납입', color: 'warn', count: true, big: true, order: 1 },
+    { id: 'yrs', on: true, name: '100세 기준 납입 연수 (갱신형 보험)', conds: [{ f: 'renew', op: 'has', v: '갱신형 보험' }, { f: 'who', op: 'is', v: '본인' }], show: 'badge', at: ['payYears'], text: '{100-나이}년납', color: 'care', count: false, big: true, order: 2 },
+    { id: 'yrs2', on: true, name: '100세 기준 납입 연수 (갱신형 특약)', conds: [{ f: 'renew', op: 'has', v: '갱신형 특약' }, { f: 'who', op: 'is', v: '본인' }], show: 'badge', at: ['payYears'], text: '{100-나이}년납 특약', color: 'note', count: false, big: true, order: 3 }
   ];
   let wRules = JSON.parse(JSON.stringify(DEFAULT_WRULES)), wExcl = '자동차보험';
   try { chrome.storage.local.get(['anno_wrules', 'anno_wexcl', 'anno_wdefs'], v => setTimeout(() => {   // (아래 도우미 함수가 준비된 뒤 실행)
@@ -283,6 +284,8 @@
   let warnKeys = new Set();       // 경고가 하나라도 있는 보험(번호표에 '경고')
   let ciKeys = new Set();         // CI 특약이 있는 보험(번호표에 'CI')
   let tagKeys = new Map();        // 보험 → 번호표 경고 옆 꼬리말(예: CI)
+  let orderKeys = new Map();      // 보험 → '⚠ 경고' 모으기 순서(작을수록 왼쪽): 과납입 1 · 년납 2 · 년납 특약 3
+  const RULE_ORDER = { over25: 1, yrs: 2, yrs2: 3 };
   const warnHit = (m, pay, noRenew) => m[1] ? (pay && +m[1] > 20) : !noRenew;   // 실손 상품의 '갱신'은 경고 안 함
   let warnOn = true;
   try { chrome.storage.local.get(['anno_warn'], v => { warnOn = !(v && v.anno_warn === false); scheduleApply(); }); } catch (e) {}
@@ -343,7 +346,7 @@
   }
   function drawAll() { painted.forEach((color, el) => { if (el.isConnected) drawCell(el, color); }); warnCells.forEach((pay, el) => { if (el.isConnected) drawWarn(el, pay); }); }
   function unWarnAll() {
-    warnCells.clear(); warnKeys = new Set(); ciKeys = new Set(); tagKeys = new Map();
+    warnCells.clear(); warnKeys = new Set(); ciKeys = new Set(); tagKeys = new Map(); orderKeys = new Map();
     document.querySelectorAll('[' + WARN + ']').forEach(e => e.remove());
     document.querySelectorAll('[data-tce-wnc]').forEach(c => {
       const v = c.getAttribute('data-tce-wnc');
@@ -641,6 +644,8 @@
                   }
                   shown = true;
                 });
+                const ord = rule.order != null ? rule.order : RULE_ORDER[rule.id];
+                if (shown && root === document && key && ord != null) { const hc0 = R.name && R.name.p.prod[j]; if (!hc0 || !hc0.hasAttribute(HIDE)) orderKeys.set(key, Math.min(orderKeys.get(key) || 99, ord)); }
                 if (shown && root === document && key && (rule.show !== 'badge' || rule.count)) {
                   const hc = R.name && R.name.p.prod[j];
                   if (!hc || !hc.hasAttribute(HIDE)) { warnKeys.add(key); if (rule.numTag) { if (!tagKeys.has(key)) tagKeys.set(key, new Set()); tagKeys.get(key).add(rule.numTag); } }
@@ -1272,7 +1277,7 @@
     numRoot.__sig = sig;
     numRoot.innerHTML = `<style>
       .g{position:fixed;pointer-events:auto;display:flex;align-items:stretch;height:38px;transform:translateX(-50%);border-radius:12px;
-        background:#4F46E5;box-shadow:0 3px 10px rgba(79,70,229,.4),0 0 0 2px #fff;user-select:none;font:800 20px/38px -apple-system,"Pretendard","Malgun Gothic",sans-serif}
+        background:#6B7280;box-shadow:0 3px 10px rgba(55,65,81,.35),0 0 0 2px #fff;user-select:none;font:800 20px/38px -apple-system,"Pretendard","Malgun Gothic",sans-serif}
       .g.busy{background:#94A3B8;box-shadow:0 0 0 2px #fff}
       .g button,.g span{border:0;background:transparent;color:#fff;font:inherit;padding:0;margin:0;cursor:pointer}
       .n{min-width:40px;padding:0 8px!important;text-align:center}
@@ -1284,10 +1289,10 @@
       .ar:hover{opacity:1;background:rgba(0,0,0,.25)!important}
       .ar:disabled{opacity:.25;cursor:default;background:rgba(0,0,0,.12)!important}
       .g.busy button{cursor:wait}
-      .ed{min-width:48px;padding:0 8px!important;text-align:center;background:#fff!important;color:#4F46E5!important;cursor:text!important;outline:none;caret-color:#4F46E5}
-      .g.on{box-shadow:0 0 0 3px #4F46E5,0 6px 16px rgba(15,23,42,.25);background:#fff}
-      .g.on .ar{color:#4F46E5;background:#EEF0FF!important}
-      .ed::selection{background:#C7D2FE;color:#3730A3}
+      .ed{min-width:48px;padding:0 8px!important;text-align:center;background:#fff!important;color:#374151!important;cursor:text!important;outline:none;caret-color:#374151}
+      .g.on{box-shadow:0 0 0 3px #6B7280,0 6px 16px rgba(15,23,42,.25);background:#fff}
+      .g.on .ar{color:#4B5563;background:#F3F4F6!important}
+      .ed::selection{background:#E5E7EB;color:#111827}
     </style>` + hs.map((h, i) => {
       const o = ordOf[i]; if (o < 0) return '';
       const first = o === 0, last = o === visIdx.length - 1, dis = numBusy ? 'disabled' : '';
@@ -1351,7 +1356,9 @@
     const cur = currentOrder();
     if (!cur.length) { toast('⚠ 표가 아직 다 그려지지 않았습니다 — 잠시 뒤 다시 눌러 주세요'); return; }
     const vw = visibleWarnKeys();
-    const w = cur.filter(k => vw.has(k));
+    const hsV = headerCells(); cur.forEach((k, i) => { if (orderKeys.has(k) && shownCell(hsV[i])) vw.add(k); });   // 년납·년납 특약 보험도 함께 모음
+    // 과납입(25년↑) → 년납 → 년납 특약 → 그 밖의 경고 — 같은 묶음 안에서는 지금 순서 유지
+    const w = cur.filter(k => vw.has(k)).map((k, i) => [k, orderKeys.get(k) || 9, i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(x => x[0]);
     if (!w.length) { toast('이 고객은 경고가 붙은 보험이 없습니다'); return; }
     const target = w.concat(cur.filter(k => !vw.has(k)));
     if (target.join(',') === cur.join(',')) { toast(`⚠ 경고 보험 ${w.length}개가 이미 왼쪽에 모여 있습니다`); return; }
