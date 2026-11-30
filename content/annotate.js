@@ -1668,8 +1668,10 @@
     // 과납입(25년↑) → 년납 → 년납 특약 → 그 밖의 경고 — 같은 묶음 안에서는 지금 순서 유지
     const w = cur.filter(k => vw.has(k)).map((k, i) => [k, orderKeys.get(k) || 9, i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(x => x[0]);
     if (!w.length) { toast('이 고객은 경고가 붙은 보험이 없습니다'); return; }
-    const rest = cur.filter(k => !vw.has(k));
-    const target = side === 'R' ? rest.concat(w) : w.concat(rest);
+    // 1차 상담(오른쪽): 맨 오른쪽 경고 묶음, 그 바로 왼쪽에 '확인'(치아보험) 묶음
+    const ck = side === 'R' ? cur.filter((k, i) => !vw.has(k) && chkKeys.has(k) && shownCell(hsV[i])) : [];
+    const rest = cur.filter(k => !vw.has(k) && !ck.includes(k));
+    const target = side === 'R' ? rest.concat(ck, w) : w.concat(rest);
     const sideT = side === 'R' ? '오른쪽' : '왼쪽';
     if (target.join(',') === cur.join(',')) { toast(`⚠ 경고 보험 ${w.length}개가 이미 ${sideT}에 모여 있습니다`); return; }
     numBusy = true; replaying = true; numRoot && (numRoot.__sig = ''); drawNums();
