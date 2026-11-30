@@ -49,7 +49,8 @@
   let hotkeys = Object.assign({}, HK0);
   try { chrome.storage.local.get(['anno_hotkeys'], v => { if (v && v.anno_hotkeys && typeof v.anno_hotkeys === 'object') hotkeys = Object.assign({}, HK0, v.anno_hotkeys); }); } catch (e) {}
   const hkOf = a => (hotkeys[a] && /^[0-9]$/.test(hotkeys[a])) ? hotkeys[a] : '';
-  const GEN_LIST = ['🩺 1세대 실비', '🩺 2-1세대 실비', '🩺 2-2세대 실비', '🩺 3세대 실비', '🩺 4세대 실비'];
+  const GEN_LIST = ['🩺 1세대', '🩺 2-1세대', '🩺 2-2세대', '🩺 3세대', '🩺 4세대'];
+  const isGenText = t => /^🩺 [\d-]+세대( 실비)?$/.test(String(t || ''));   // 예전 '🩺 3세대 실비' 도 같은 뱃지
   // 📊 1차 상담 — '1차 상담' 을 누르면 켜지고, TA·경고 상품을 누르거나 표시를 끄면 꺼짐. 그 사이엔 글자·형광펜 도구로 바꿔도 유지
   let consultOn = false;
   const CONSULT_TOOLS = /^(badge|strike|circle|erase)$/;
@@ -648,13 +649,14 @@
       cell.setAttribute('data-tce-bdc', cell.style.getPropertyValue('position') || '-');
       if (getComputedStyle(cell).position === 'static') cell.style.setProperty('position', 'relative');
     }
-    const st = idx === 'auto' || b.byGen || GEN_LIST.includes(b.t) ? badgeStyle(b.c) : handLook(b.c);   // TA 에서 온 뱃지(실비 세대)는 TA 색 그대로
+    const st = idx === 'auto' || b.byGen || isGenText(b.t) ? badgeStyle(b.c) : handLook(b.c);   // TA 에서 온 뱃지(실비 세대)는 TA 색 그대로
     const xl = b.xl || b.byGen;
     const h = xl ? Math.max(24, Math.min(30, cell.clientHeight - 4)) : b.big ? Math.max(22, Math.min(28, cell.clientHeight - 4)) : idx === 'auto' ? Math.max(16, Math.min(20, cell.clientHeight - 6)) : Math.max(16, Math.min(30, cell.clientHeight - 6));     // 🧲 줄 높이에 맞춤 (자동 뱃지는 작게)
     const auto = idx === 'auto';   // 자동 뱃지(최대 3배 인상 등) — 누르거나 옮길 수 없음
     const el = document.createElement('div');
     el.setAttribute(BD, String(idx)); el.setAttribute('aria-hidden', 'true');
-    el.setAttribute('data-t', b.t || st.t); el.textContent = b.t || st.t;   // 실제 글자 (이미지 복사에도 똑같이 나오게)
+    const bt0 = isGenText(b.t) ? b.t.replace(/ 실비$/, '') : (b.t || st.t);   // 실비 세대 뱃지는 '🩺 3세대' 까지만
+    el.setAttribute('data-t', bt0); el.textContent = bt0;   // 실제 글자 (이미지 복사에도 똑같이 나오게)
     // 매니저 의견·코멘트 줄의 글자는 그 칸 글자와 같은 크기·두께 (예: '35년 재계약' = CRM '보철 150' 과 같게), 그 밖(사선 옆 금액)은 조금 크고 굵게
     const cmtRow = st.txt && /^매니저\s*(의견|코멘트)/.test(((cell.closest('tr') || {}).firstElementChild || {}).textContent ? cell.closest('tr').firstElementChild.textContent.trim() : '');
     const cellCs = st.txt ? getComputedStyle(cell.querySelector('div,span') || cell) : null;
@@ -928,10 +930,10 @@
               if (consult) cc.__bdReserve = 52;   // 유지·경고 뱃지 자리는 1차 상담 때만 (TA 화면에선 세대 뱃지를 줄이지 않게)
               if (consult && root === document && gkey) {   // 1차 상담: 고치고 지울 수 있는 뱃지로 (지우면 다시 안 붙음)
                 if (!(data.genOff || {})[gkey] && !data.badges.some(b => b.byGen && b.col === gkey && b.sec === pt.sec)) {
-                  data.badges.push({ sec: pt.sec, row: cmRow.p.label, col: gkey, pos: 'a', c: 'rec', t: `🩺 ${g} 실비`, byGen: 1, xl: true });
+                  data.badges.push({ sec: pt.sec, row: cmRow.p.label, col: gkey, pos: 'a', c: 'rec', t: `🩺 ${g}`, byGen: 1, xl: true });
                   addedAuto = true;
                 }
-              } else if (!consult) badgeQ.push([cc, { c: 'rec', t: `🩺 ${g} 실비`, pos: 'a', xl: true }, 'auto']);   // 1차 상담 중엔 (미리보기 창에서도) 저장된 뱃지만
+              } else if (!consult) badgeQ.push([cc, { c: 'rec', t: `🩺 ${g}`, pos: 'a', xl: true }, 'auto']);   // 1차 상담 중엔 (미리보기 창에서도) 저장된 뱃지만
               const rc = silsonRenew(g, ctext(dtR.p.prod[j])), co = coRow.p.prod[j];
               if (rc && rc.y && co) {
                 const rt = `${String(rc.y).slice(2)}년 재계약`, key = keys[j];
@@ -1903,7 +1905,7 @@
           <div class="bdh"><b>🏷 뱃지</b><button class="x" data-a="bdl-x" title="닫기">✕</button></div>
           <div class="r bds">${['s-keep', 's-warn', 's-check', 's-care', 'rec', 'note', 'end'].map(k => Object.assign({}, handLook(k), { k, t: badgeStyle(k).t })).map(b => `<button class="bdg ${curBadge === b.k && !GEN_LIST.includes(customBadge) ? 'sel' : ''}" data-a="bd-${b.k}" style="background:${b.bg};color:${b.fg};box-shadow:inset 0 0 0 1px ${b.bd}">${b.t}</button>`).join('')}</div>
           <div class="gl">🩺 실비 세대</div>
-          <div class="r bds">${GEN_LIST.map((g, i) => { const b = badgeStyle('rec'); return `<button class="bdg ${customBadge === g ? 'sel' : ''}" data-a="bg-${i}" style="background:${b.bg};color:${b.fg};box-shadow:inset 0 0 0 1px ${b.bd}">${g.replace('🩺 ', '').replace(' 실비', '')}</button>`; }).join('')}</div>
+          <div class="r bds">${GEN_LIST.map((g, i) => { const b = badgeStyle('rec'); return `<button class="bdg ${customBadge === g ? 'sel' : ''}" data-a="bg-${i}" style="background:${b.bg};color:${b.fg};box-shadow:inset 0 0 0 1px ${b.bd}">${g.replace('🩺 ', '')}</button>`; }).join('')}</div>
           <input class="bt" maxlength="12" placeholder="직접 쓰기 (비우면 '${badgeStyle(curBadge).t}')" value="${customBadge.replace(/"/g, '&quot;')}">
           <div class="tip">칸 누르면 붙이기 · 끌면 옮기기<br>뱃지 누르면 선택 → <b>Del</b> 삭제 · 두 번 누르면 수정</div>
         </div>` : ''}
