@@ -254,8 +254,8 @@
     { id: 'over25', on: true, name: '보험료 과납입 (납입 25년 이상)', conds: [{ f: 'payYears', op: 'ge', v: '25' }], show: 'badge', at: ['payYears'], text: '보험료 과납입', color: 'warn', count: true, big: true, order: 1 },
     { id: 'add25', on: true, name: '비갱신 25년납 이상 추가납', conds: [{ f: 'payYears', op: 'ge', v: '25' }, { f: 'renew', op: 'has', v: '비갱신' }], show: 'badge', at: ['payYears'], text: '약{납입년}% 추가납', color: 'warn', count: false, big: true },
     { id: 'tot100', on: true, name: '갱신형 100세까지 총 보험료', conds: [{ f: 'renew', op: 'has', v: '갱신형' }, { f: 'renew', op: 'not', v: '비갱신' }, { f: 'who', op: 'is', v: '본인' }], show: 'badge', at: ['total'], text: '100세까지 약 {100세총액}', color: 'warn', count: false, big: true },
-    { id: 'yrs', on: true, name: '100세 기준 납입 연수 (갱신형 보험)', conds: [{ f: 'renew', op: 'has', v: '갱신형 보험' }, { f: 'who', op: 'is', v: '본인' }], show: 'badge', at: ['payYears'], text: '{100-나이}년납', color: 'care', count: false, big: true, order: 2 },
-    { id: 'yrs2', on: true, name: '100세 기준 납입 연수 (갱신형 특약)', conds: [{ f: 'renew', op: 'has', v: '갱신형 특약' }, { f: 'who', op: 'is', v: '본인' }], show: 'badge', at: ['payYears'], text: '{100-나이}년납 특약', color: 'note', count: false, big: true, order: 3 }
+    { id: 'yrs', on: true, name: '100세 기준 납입 연수 (갱신형 보험)', conds: [{ f: 'renew', op: 'has', v: '갱신형 보험' }, { f: 'who', op: 'is', v: '본인' }, { f: 'name', op: 'not', v: '실손, 실비' }], show: 'badge', at: ['payYears'], text: '{100-나이}년납', color: 'care', count: false, big: true, order: 2 },
+    { id: 'yrs2', on: true, name: '100세 기준 납입 연수 (갱신형 특약)', conds: [{ f: 'renew', op: 'has', v: '갱신형 특약' }, { f: 'who', op: 'is', v: '본인' }, { f: 'name', op: 'not', v: '실손, 실비' }], show: 'badge', at: ['payYears'], text: '{100-나이}년납 특약', color: 'note', count: false, big: true, order: 3 }
   ];
   const WEXCL0 = '자동차보험, CM개인용';
   let wRules = JSON.parse(JSON.stringify(DEFAULT_WRULES)), wExcl = WEXCL0;
@@ -269,6 +269,7 @@
       wRules.forEach(r => { if (r.text === '{100-나이}년 납입') { r.text = '{100-나이}년납'; saveWRules(); } });   // '53년 납입' → '53년납'
       { const dv = wRules.find(r => r.id === 'drv'); const c = dv && (dv.conds || []).find(c => c.f === 'name' && c.op === 'has'); if (c && !dv.__house) { const ws = wWords(c.v); ['하우스', '주택'].forEach(w => { if (!ws.includes(w)) ws.push(w); }); c.v = ws.join(', '); dv.__house = 1; saveWRules(); } }   // 하우스·주택 = 화재보험
       const x3 = wRules.find(r => r.id === 'x3'); if (x3 && x3.big === undefined) { x3.big = true; saveWRules(); }   // '최대 3배 인상 예정' 크게
+      wRules.forEach(r => { if ((r.id === 'yrs' || r.id === 'yrs2') && !r.__nosil) { r.conds = r.conds || []; if (!r.conds.some(c => c.f === 'name' && c.op === 'not' && /실손/.test(c.v))) r.conds.push({ f: 'name', op: 'not', v: '실손, 실비' }); r.__nosil = 1; saveWRules(); } });   // 실손·실비는 100세 기준 N년납 안 붙임
       if (old) { const fresh = DEFAULT_WRULES.find(d => d.id === 'yrs'); old.conds = JSON.parse(JSON.stringify(fresh.conds)); old.name = fresh.name; saveWRules(); }
       // 업데이트로 새로 생긴 기본 조건은 한 번만 더해 줌 (지운 기본 조건은 되살리지 않음)
       const seen = Array.isArray(v.anno_wdefs) ? v.anno_wdefs : wRules.map(r => r.id);
@@ -332,6 +333,18 @@
     const d = String(t).match(/(\d{4})[-.\/](\d{1,2})/); if (!d) return null;
     const ym = +d[1] * 12 + +d[2];
     return ym <= 2009 * 12 + 9 ? '1세대' : ym <= 2013 * 12 + 3 ? '2-1세대' : ym <= 2017 * 12 + 3 ? '2-2세대' : ym <= 2021 * 12 + 6 ? '3세대' : '4세대';
+  }
+  // 실손 재가입(재계약) 시점 — 2-2세대·3세대 15년마다, 4세대 5년마다 (1세대·2-1세대는 재가입 없이 갱신만)
+  function silsonRenew(g, t) {
+    const per = g === '4세대' ? 5 : (g === '2-2세대' || g === '3세대') ? 15 : 0;
+    if (!per) return { t: '재가입 없음 (갱신만)' };
+    const d = String(t).match(/(\d{4})[-.\/](\d{1,2})[-.\/](\d{1,2})/); if (!d) return null;
+    const now = new Date(); let y = +d[1];
+    let nx = new Date(y, +d[2] - 1, +d[3]);
+    while (nx <= now) { y += per; nx = new Date(y, +d[2] - 1, +d[3]); }
+    const mo = (nx.getFullYear() - now.getFullYear()) * 12 + nx.getMonth() - now.getMonth();
+    const p2 = n => String(n).padStart(2, '0');
+    return { t: `재가입 ${nx.getFullYear()}.${p2(nx.getMonth() + 1)}.${p2(nx.getDate())} (${per}년 주기)`, soon: mo <= 12 };
   }
   const WARN_RE = /(\d+)\s*년|갱신형?/g;
   const warnCells = new Map();   // 칸 → 납입기간 줄인가
@@ -843,7 +856,10 @@
               const name = ctext(nc).trim();
               if (!/실손|실비/.test(name) && !/실손의료|실비/.test(covText.get(name) || '')) return;
               const g = silsonGen(ctext(dtR.p.prod[j])); if (!g) return;
-              const cc = cmRow.p.prod[j]; if (cc) badgeQ.push([cc, { c: 'rec', t: `🩺 ${g} 실비`, pos: 'a', big: true }, 'auto']);
+              const cc = cmRow.p.prod[j]; if (!cc) return;
+              badgeQ.push([cc, { c: 'rec', t: `🩺 ${g} 실비`, pos: 'a', big: true }, 'auto']);
+              const rc = silsonRenew(g, ctext(dtR.p.prod[j]));
+              if (rc) badgeQ.push([cc, { c: rc.soon ? 'warn' : 'note', t: rc.t, pos: 'a', big: true }, 'auto']);
             });
           }
           pt.rows.forEach(({ p }) => {
