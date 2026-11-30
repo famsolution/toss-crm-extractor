@@ -19,6 +19,7 @@ const CS_NAVER = 'https://caldav.calendar.naver.com';
 const CS_NAVER_LABEL = '네이버 캘린더';
 const CS_COLORS = { '상담': '#2383E2', '청약': '#0F7B6C', '전화': '#D9730D', '서류': '#9065B0', '기타': '#787774' };
 let _csBusy = false;
+const _csMe = Math.random().toString(36).slice(2);   // 화면·백그라운드가 동시에 맞추지 않도록 잠금 주인 표시
 
 function _csGet(keys) { return new Promise(r => { try { chrome.storage.local.get(keys, v => r(v || {})); } catch (e) { r({}); } }); }
 function _csSet(obj) { return new Promise(r => { try { chrome.storage.local.set(obj, () => r()); } catch (e) { r(); } }); }
@@ -111,7 +112,30 @@ async function _dav(url, method, auth, body, headers) {
   if (r.status === 401 || r.status === 403) throw new Error('네이버 로그인 실패 — 아이디와 애플리케이션 비밀번호를 확인하세요');
   return r;
 }
-const _xmlDoc = t => new DOMParser().parseFromString(t, 'application/xml');
+// 백그라운드(서비스 워커)에는 DOMParser 가 없어 아주 작은 XML 읽개로 대신 (필요한 것: 태그 이름·글자·속성)
+function _csMiniXml(t) {
+  const dec = x => x.replace(/&(#x[0-9a-f]+|#\d+|lt|gt|amp|quot|apos);/gi, (m, c) => c[0] === '#' ? String.fromCodePoint(c[1].toLowerCase() === 'x' ? parseInt(c.slice(2), 16) : parseInt(c.slice(1), 10)) : ({ lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" })[c.toLowerCase()]);
+  const mk = (name, attrs) => ({ localName: name.includes(':') ? name.split(':').pop() : name, attrs, parts: [],
+    get textContent() { return this.parts.map(p => typeof p === 'string' ? p : p.textContent).join(''); },
+    getAttribute(n) { if (n in this.attrs) return this.attrs[n]; const k = Object.keys(this.attrs).find(a => a.split(':').pop() === n); return k ? this.attrs[k] : null; },
+    getElementsByTagName() { const out = []; const walk = nd => nd.parts.forEach(p => { if (typeof p !== 'string') { out.push(p); walk(p); } }); walk(this); return out; } });
+  const root = mk('#document', {}), stack = [root];
+  const re = /<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<[?!][\s\S]*?>|<(\/?)([\w:.-]+)((?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)/g;
+  let m;
+  while ((m = re.exec(t))) {
+    const top = stack[stack.length - 1];
+    if (m[1] !== undefined) top.parts.push(m[1]);
+    else if (m[6] !== undefined) top.parts.push(dec(m[6]));
+    else if (m[3]) {
+      if (m[2] === '/') { if (stack.length > 1) stack.pop(); continue; }
+      const attrs = {}; (m[4] || '').replace(/([\w:.-]+)\s*=\s*("([^"]*)"|'([^']*)')/g, (x, k, v, a, b) => { attrs[k] = dec(a !== undefined ? a : b); return ''; });
+      const nd = mk(m[3], attrs); top.parts.push(nd);
+      if (m[5] !== '/') stack.push(nd);
+    }
+  }
+  return root;
+}
+const _xmlDoc = t => typeof DOMParser !== 'undefined' ? new DOMParser().parseFromString(t, 'application/xml') : _csMiniXml(t);
 const _xq = (node, local) => Array.prototype.filter.call(node.getElementsByTagName('*'), n => n.localName === local);
 const _abs = (base, href) => new URL(href, base).href;
 // 캘린더 주소 찾기: 내 정보 → 캘린더 모음 → 일정을 담는 첫 캘린더 (찾은 주소는 기억)
@@ -297,6 +321,10 @@ async function csSync(opt) {
   const o = await csOptions();
   if (!o.web && !o.naver) return null;
   if (typeof vaultIsUnlocked !== 'function' || !vaultIsUnlocked()) return null;
+  // 다른 곳(워크스페이스 창·백그라운드)이 지금 맞추는 중이면 건너뜀 — 같은 일정이 두 번 올라가지 않게
+  const lk = (await _csGet(['calsync_lock']))['calsync_lock'];
+  if (lk && lk.by !== _csMe && Date.now() - lk.at < 120000) return null;
+  await _csSet({ calsync_lock: { by: _csMe, at: Date.now() } });
   _csBusy = true;
   const report = [];
   try { return await _csSyncRun(opt, o, report); }
@@ -305,7 +333,10 @@ async function csSync(opt) {
     await _csSetState(Object.assign({}, o.web ? { webErr: m } : {}, o.naver ? { naverErr: m } : {}));
     if (opt.interactive && typeof showToast === 'function') showToast('🔄 동기화 실패: ' + m);
     return ['실패: ' + m];
-  } finally { _csBusy = false; }
+  } finally {
+    _csBusy = false;
+    try { const cur = (await _csGet(['calsync_lock']))['calsync_lock']; if (cur && cur.by === _csMe) await new Promise(r => chrome.storage.local.remove('calsync_lock', () => r())); } catch (e) {}
+  }
 }
 async function _csSyncRun(opt, o, report) {
   {

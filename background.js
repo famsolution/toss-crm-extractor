@@ -394,3 +394,41 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
   if (msg && msg.action === 'updCheckNow') { _updCheck().then(r => send(r || { error: 'offline' })); return true; }
   if (msg && msg.action === 'updReload') { send({ ok: true }); setTimeout(() => chrome.runtime.reload(), 150); return true; }
 });
+
+
+// ═══════════════════════════════════════════════════════════════════
+// 🔄 캘린더 동기화를 백그라운드에서도 — 워크스페이스 창을 닫아 둬도 3분마다
+//   네이버 ↔ 확장 ↔ 웹 워크스페이스를 맞춘다 (사용자가 설정에서 켠 곳만, popup/calsync.js 그대로 사용).
+//   금고 키는 PIN 을 넣은 뒤 6시간 동안 chrome.storage.session(메모리)에만 있으므로 그 동안만 동작.
+// ═══════════════════════════════════════════════════════════════════
+try {
+  if (typeof document === 'undefined') {   // 서비스 워커에는 화면이 없음 — 이벤트만 받는 빈 문서로 대신
+    const d = new EventTarget();
+    d.visibilityState = 'hidden'; d.querySelector = () => null; d.querySelectorAll = () => []; d.getElementById = () => null;
+    self.document = d;
+  }
+  importScripts('popup/vault.js', 'popup/calsync.js');
+  if (typeof _gcUserIds !== 'function') {
+    // 웹 계정 이름 — popup/gcontacts.js 의 같은 함수에서 화면 의존(로그인 객체)만 뺀 것
+    self._gcUserIds = async function () {
+      const st = await new Promise(r => { try { chrome.storage.local.get(['gcContactUserId', 'extEmail'], v => r(v || {})); } catch (e) { r({}); } });
+      const out = [], add = v => { v = String(v || '').trim(); if (v && !out.includes(v)) out.push(v); };
+      add(st.gcContactUserId); const em = String(st.extEmail || '').trim(); add(em); if (em.includes('@')) add(em.split('@')[0]);
+      return out;
+    };
+  }
+} catch (e) { console.warn('[bg] 캘린더 동기화 준비 실패', e); }
+async function _bgCalSync() {
+  try {
+    if (typeof csSync !== 'function') return;
+    const o = await csOptions(); if (!o.web && !o.naver) return;
+    if (!vaultIsUnlocked()) await _vRestoreSession();
+    if (!vaultIsUnlocked()) return;   // PIN 을 넣은 지 6시간이 지났거나 브라우저를 새로 켬 — 워크스페이스를 열어 PIN 입력하면 다시 시작
+    await csSync({});
+  } catch (e) { console.warn('[bg] 캘린더 동기화', e); }
+}
+function _bgCalAlarm() { try { chrome.alarms.get('sdh-calsync', a => { if (!a) chrome.alarms.create('sdh-calsync', { delayInMinutes: 1, periodInMinutes: 3 }); }); } catch (e) {} }
+_bgCalAlarm();
+chrome.alarms.onAlarm.addListener(a => { if (a.name === 'sdh-calsync') _bgCalSync(); });
+// PIN 을 넣으면(세션 키가 생기면) 바로 한 번
+try { chrome.storage.onChanged.addListener((ch, area) => { if (area === 'session' && ch.vault_session && ch.vault_session.newValue) setTimeout(_bgCalSync, 4000); }); } catch (e) {}
