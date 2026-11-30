@@ -565,7 +565,14 @@
     { k: 's-keep', t: '유지', bg: '#1F2937', fg: '#FFFFFF', bd: '#1F2937' },
     { k: 's-warn', t: '경고', bg: '#EF4444', fg: '#FFFFFF', bd: '#EF4444' },
     { k: 's-check', t: '확인', bg: '#3B82F6', fg: '#FFFFFF', bd: '#3B82F6' },
-    { k: 's-care', t: '주의', bg: '#F59E0B', fg: '#FFFFFF', bd: '#F59E0B' }
+    { k: 's-care', t: '주의', bg: '#F59E0B', fg: '#FFFFFF', bd: '#F59E0B' },
+    // 글자만 (사선 옆 자동 금액 등) — 상자 없이 색 글자
+    { k: 't-red', t: '', bg: 'transparent', fg: '#EF4444', bd: 'transparent', txt: 1, name: '빨강' },
+    { k: 't-blue', t: '', bg: 'transparent', fg: '#2563EB', bd: 'transparent', txt: 1, name: '파랑' },
+    { k: 't-black', t: '', bg: 'transparent', fg: '#111827', bd: 'transparent', txt: 1, name: '검정' },
+    { k: 't-orange', t: '', bg: 'transparent', fg: '#EA580C', bd: 'transparent', txt: 1, name: '주황' },
+    { k: 't-green', t: '', bg: 'transparent', fg: '#16A34A', bd: 'transparent', txt: 1, name: '초록' },
+    { k: 't-purple', t: '', bg: 'transparent', fg: '#7C3AED', bd: 'transparent', txt: 1, name: '보라' }
   ];
   const BD = 'data-tce-bd';
   (function badgeCss() {
@@ -594,9 +601,11 @@
     const el = document.createElement('div');
     el.setAttribute(BD, String(idx)); el.setAttribute('aria-hidden', 'true');
     el.setAttribute('data-t', b.t || st.t); el.textContent = b.t || st.t;   // 실제 글자 (이미지 복사에도 똑같이 나오게)
+    const fsTxt = st.txt ? Math.max(12, Math.min(16, parseFloat(getComputedStyle(cell).fontSize) || 14)) : 0;
     el.style.cssText = `position:absolute;z-index:3;top:50%;transform:translateY(-50%);height:${h}px;left:0;box-sizing:border-box;`
-      + `display:flex;align-items:center;padding:0 ${Math.round(h * 0.38)}px;border-radius:${Math.round(h * 0.32)}px;`
-      + `background:${st.bg};color:${st.fg};box-shadow:inset 0 0 0 1px ${st.bd};font:${b.big ? 800 : 700} ${Math.max(11, Math.round(h * (b.big ? 0.58 : 0.5)))}px/1 "Pretendard","Toss Product Sans",-apple-system,"Malgun Gothic",sans-serif;`
+      + (st.txt ? `display:flex;align-items:center;padding:0 1px;color:${st.fg};font:800 ${fsTxt}px/1 "Pretendard","Toss Product Sans",-apple-system,"Malgun Gothic",sans-serif;`
+        : `display:flex;align-items:center;padding:0 ${Math.round(h * 0.38)}px;border-radius:${Math.round(h * 0.32)}px;`
+      + `background:${st.bg};color:${st.fg};box-shadow:inset 0 0 0 1px ${st.bd};font:${b.big ? 800 : 700} ${Math.max(11, Math.round(h * (b.big ? 0.58 : 0.5)))}px/1 "Pretendard","Toss Product Sans",-apple-system,"Malgun Gothic",sans-serif;`)
       + `white-space:nowrap;letter-spacing:-.2px;pointer-events:${mode === 'badge' && !auto ? 'auto' : 'none'};cursor:${mode === 'badge' && !auto ? 'grab' : 'default'};user-select:none;`;
     cell.appendChild(el);
     // 🧲 가로도 자석 — 글자 바로 뒤('a') 또는 칸 오른쪽 끝('r')에 붙는다. 같은 칸 여러 개면 나란히.
@@ -904,7 +913,7 @@
     if (mode === 'hl') toggleHighlight(loc);
     else if (mode === 'edit' && !loc.isLabel) openEditor(cell, loc);
     else if (mode === 'badge' && !loc.isLabel) addBadge(cell, loc, e.clientX);
-    else if (mode === 'strike' && !loc.isLabel) toggleStrike(loc);
+    else if (mode === 'strike' && !loc.isLabel) toggleStrike(loc, cell);
     else if (mode === 'circle' && !loc.isLabel) toggleCircle(loc, wordAt(cell, e.clientX, e.clientY));
     else if (mode === 'erase') { if (loc.isLabel) eraseCell(loc); else eraseAt(cell, loc, e.clientX, e.clientY); }
   }
@@ -1961,7 +1970,7 @@
     snapshot();
     if (key[0] === 'b') { const i = Number(key.slice(2)); const b = data.badges[i]; if (!b) return; data.badges.splice(i, 1); msg = `🏷 '${b.t}' 뱃지`; }
     else if (key[0] === 'c') { const w = key.slice(2); const i = data.circles.findIndex(v => same(v) && (v.w || '') === w); if (i < 0) return; data.circles.splice(i, 1); msg = '◯ 원'; }
-    else if (key === 's') { data.strikes = data.strikes.filter(v => !same(v)); msg = '⟋ 사선'; }
+    else if (key === 's') { data.strikes = data.strikes.filter(v => !same(v)); data.badges = data.badges.filter(b => !(b.byStrike && same(b))); msg = '⟋ 사선'; }
     else { data.hl = data.hl.filter(v => !(v.sec === loc.sec && v.row === loc.row && (v.col === loc.col || v.col === '*'))); msg = '🖍 형광펜'; }
     clearSel(); eraseHover(null);
     await saveCustomer(); applyAll(); renderBar();
@@ -2023,7 +2032,12 @@
   // 뱃지를 두 번 누르면 글자·색 고치기 창
   document.addEventListener('dblclick', ev => {
     if (!enabled || !cid || !alive()) return;
-    const el = ev.target && ev.target.closest && ev.target.closest('[' + BD + ']:not([' + BD + '="auto"])');
+    let el = ev.target && ev.target.closest && ev.target.closest('[' + BD + ']:not([' + BD + '="auto"])');
+    if (!el) {   // 뱃지 도구가 아닐 때는 뱃지가 마우스를 통과시키므로 자리로 찾음
+      const cell = ev.target && ev.target.closest && ev.target.closest('td,th');
+      const hit = cell && cell.closest('table') ? eraseHit(cell, ev.clientX, ev.clientY, { pad: 0, noHl: true }) : null;
+      if (hit && hit.hasAttribute(BD)) el = hit;
+    }
     if (!el) return;
     ev.preventDefault(); ev.stopPropagation();
     openPop(ev.clientX, ev.clientY, { kind: 'badge', idx: Number(el.getAttribute(BD)) });
@@ -2052,12 +2066,48 @@
     await saveCustomer(); applyAll(); renderBar();
     toast(`🧽 ${n}개를 지웠습니다 (Ctrl+Z 로 되돌리기)`);
   }
-  async function toggleStrike(loc) {
+  // ⟋ 사선 옆 자동 금액 — 월납보험료: 3배 · 잔여보험료(갱신형): 100세까지 갱신 때마다 올라 최대 3배가 될 때의 예상액
+  const numOf = s0 => { const m = String(s0 || '').replace(/,/g, '').match(/\d+(?:\.\d+)?/); return m ? +m[0] : null; };
+  const won = n => Math.round(n).toLocaleString('ko-KR') + '원';
+  function strikeValue(cell) {
+    const table = cell.closest('table'), tr = cell.closest('tr'); if (!table || !tr) return null;
+    const { parsed } = scanRoot(cell.closest('[role="dialog"]') || document);
+    const pt = parsed.find(x => x.t === table); if (!pt) return null;
+    const row = pt.rows.find(x => x.tr === tr); if (!row) return null;
+    const j = row.p.prod.indexOf(cell); if (j < 0) return null;
+    const lab = nsp(row.p.label);
+    const get = (re, orig) => { const r = pt.rows.find(x => re.test(nsp(x.p.label))); const c = r && r.p.prod[j]; return c ? (orig ? originalText(c) : ctext(c).trim()) : ''; };
+    if (/^월납보험료$|^보험료$/.test(lab)) { const p = numOf(ctext(cell)); return p ? { t: won(p * 3), why: '3배' } : null; }
+    if (/^잔여보험료$/.test(lab)) {
+      const rest = numOf(ctext(cell)) || 0, P = numOf(get(/^월납보험료$/)), renew = get(/^갱신유무$/);
+      if (!P || !/갱신/.test(renew) || /비갱신/.test(renew)) return { none: '갱신형 보험만 100세 예상액을 계산합니다' };
+      const ys = (get(/납입기간/, true).match(/(\d+)\s*년/g) || []).map(x => parseInt(x, 10)); const C = ys.length ? Math.max(...ys) : 0;
+      const ageM = (document.body.textContent || '').match(/보험\s*나이\s*(\d{1,3})\s*세/); const A = ageM ? +ageM[1] : null;
+      const d = get(/^계약일$/).match(/(\d{4})[-.\/](\d{1,2})[-.\/](\d{1,2})/);
+      if (!C || C >= 60 || A == null) return { none: '갱신 주기(납입기간)나 보험 나이를 읽지 못했습니다' };
+      const el = d ? Math.max(0, (Date.now() - new Date(+d[1], +d[2] - 1, +d[3])) / (365.25 * 864e5)) : 0;
+      const r0 = C - (el % C);   // 지금 갱신 기간이 끝날 때까지 남은 해
+      const L = 100 - (A + r0); if (L <= 0) return { t: won(rest), why: '100세 전 만기' };
+      const n = Math.ceil(L / C); let fut = 0;
+      for (let i = 1; i <= n; i++) fut += 12 * P * Math.min(3, 1 + 2 * i / n) * Math.min(C, L - (i - 1) * C);
+      return { t: won(rest + fut), why: `${C}년마다 갱신 · 100세까지 최대 3배` };
+    }
+    return null;
+  }
+  async function toggleStrike(loc, cell) {
     snapshot();
-    const i = data.strikes.findIndex(x => x.sec === loc.sec && x.row === loc.row && x.col === loc.col);
-    if (i >= 0) data.strikes.splice(i, 1); else data.strikes.push({ sec: loc.sec, row: loc.row, col: loc.col });
+    const same = x => x.sec === loc.sec && x.row === loc.row && x.col === loc.col;
+    const i = data.strikes.findIndex(same);
+    let msg = '';
+    if (i >= 0) { data.strikes.splice(i, 1); data.badges = data.badges.filter(b => !(b.byStrike && same(b))); }
+    else {
+      data.strikes.push({ sec: loc.sec, row: loc.row, col: loc.col });
+      const v = cell ? strikeValue(cell) : null;
+      if (v && v.t) { data.badges.push({ sec: loc.sec, row: loc.row, col: loc.col, pos: 'a', c: 't-red', t: v.t, byStrike: 1 }); msg = ` · 옆에 ${v.t} (${v.why}) — 두 번 누르면 고치기·색 바꾸기`; }
+      else if (v && v.none) msg = ' · ' + v.none;
+    }
     await saveCustomer(); applyAll();
-    toast(i >= 0 ? '⟋ 사선을 지웠습니다' : '⟋ 사선을 그었습니다 (Ctrl+Z 로 되돌리기)');
+    toast(i >= 0 ? '⟋ 사선을 지웠습니다' : '⟋ 사선을 그었습니다' + msg);
   }
   async function addBadge(cell, loc, clientX) {
     snapshot();
@@ -2287,8 +2337,12 @@
     let body = '';
     if (ref.kind === 'badge') {
       const b = data.badges[ref.idx]; if (!b) { closePop(); return; }
-      body = `<div class="h">🏷 뱃지 수정</div>
-        <div class="r">${BADGES.map(x => `<button class="bdg ${b.c === x.k ? 'sel' : ''}" data-p="c-${x.k}" style="background:${x.bg};color:${x.fg};box-shadow:inset 0 0 0 1px ${x.bd}">${x.t}</button>`).join('')}</div>
+      body = badgeStyle(b.c).txt ? `<div class="h">✏️ 금액 글자 수정</div>
+        <div class="r">${BADGES.filter(x => x.txt).map(x => `<button class="sw ${b.c === x.k ? 'sel' : ''}" data-p="c-${x.k}" title="${x.name}" style="width:26px;height:26px;border-radius:50%;border:0;background:${x.fg};box-shadow:${b.c === x.k ? '0 0 0 2px #fff,0 0 0 4px ' + x.fg : 'none'};cursor:pointer"></button>`).join('')}</div>
+        <div class="r"><input class="in" maxlength="24" value="${String(b.t || '').replace(/"/g, '&quot;')}" placeholder="예: 450,000원"><button class="ok" data-p="txt">바꾸기</button></div>
+        <div class="r"><button class="del" data-p="del">🗑 삭제</button><button class="x" data-p="close">닫기</button></div>`
+      : `<div class="h">🏷 뱃지 수정</div>
+        <div class="r">${BADGES.filter(x => !x.txt).map(x => `<button class="bdg ${b.c === x.k ? 'sel' : ''}" data-p="c-${x.k}" style="background:${x.bg};color:${x.fg};box-shadow:inset 0 0 0 1px ${x.bd}">${x.t}</button>`).join('')}</div>
         <div class="r"><input class="in" maxlength="12" value="${String(b.t || '').replace(/"/g, '&quot;')}" placeholder="글자"><button class="ok" data-p="txt">바꾸기</button></div>
         <div class="r"><button class="del" data-p="del">🗑 삭제</button><button class="x" data-p="close">닫기</button></div>`;
     } else if (ref.kind === 'warn') {
@@ -2369,7 +2423,11 @@
       const b = data.badges[ref.idx]; if (!b) { closePop(); return; }
       if (a === 'del') { data.badges.splice(ref.idx, 1); closePop(); toast(`🏷 '${b.t}' 뱃지를 지웠습니다 (Ctrl+Z 로 되돌리기)`); }
       else if (a.startsWith('c-')) { const was = BADGES.some(x => x.t === b.t); b.c = a.slice(2); if (was || !b.t) b.t = badgeStyle(b.c).t; }
-      else if (a === 'txt') { const v = popRoot.querySelector('.in').value.trim(); b.t = v || badgeStyle(b.c).t; closePop(); toast('🏷 뱃지 글자를 바꿨습니다'); }
+      else if (a === 'txt') {
+        let v = popRoot.querySelector('.in').value.trim();
+        if (badgeStyle(b.c).txt) { if (!v) { closePop(); return; } if (/^[\d,\s]+$/.test(v)) v = Number(v.replace(/[,\s]/g, '')).toLocaleString('ko-KR') + '원'; }   // 숫자만 쓰면 쉼표·원
+        b.t = v || badgeStyle(b.c).t; closePop(); toast(badgeStyle(b.c).txt ? '✏️ 금액 글자를 바꿨습니다' : '🏷 뱃지 글자를 바꿨습니다');
+      }
     } else {
       const h = ref.h; const list = h.src === 'rule' ? rules : data.hl; const rec = list[h.i];
       if (!rec) { closePop(); return; }
