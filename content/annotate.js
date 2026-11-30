@@ -43,6 +43,12 @@
   const editedNodes = new Map();      // cell → [{node, orig}]
   let lastOrderSig = '';
   let curGhost = null, ghostXY = null;
+  // ⌨ 도구 단축키 — 숫자 키로 도구 고르기 (기본: 왼쪽부터 1·2·3…), 더보기에서 바꿈
+  const TOOLS = [['mode-off', '보기'], ['mode-hl', '형광펜'], ['mode-edit', '글자'], ['mode-badge', '뱃지'], ['mode-strike', '사선'], ['mode-circle', '원'], ['mode-erase', '지우기']];
+  const HK0 = {}; TOOLS.forEach(([a], i) => { HK0[a] = String(i + 1); });
+  let hotkeys = Object.assign({}, HK0);
+  try { chrome.storage.local.get(['anno_hotkeys'], v => { if (v && v.anno_hotkeys && typeof v.anno_hotkeys === 'object') hotkeys = Object.assign({}, HK0, v.anno_hotkeys); }); } catch (e) {}
+  const hkOf = a => (hotkeys[a] && /^[0-9]$/.test(hotkeys[a])) ? hotkeys[a] : '';
   const GEN_LIST = ['🩺 1세대 실비', '🩺 2-1세대 실비', '🩺 2-2세대 실비', '🩺 3세대 실비', '🩺 4세대 실비'];
   // 📊 1차 상담 — '1차 상담' 을 누르면 켜지고, TA·경고 상품을 누르거나 표시를 끄면 꺼짐. 그 사이엔 글자·형광펜 도구로 바꿔도 유지
   let consultOn = false;
@@ -634,12 +640,15 @@
     (document.head || document.documentElement).appendChild(st);
   })();
   function badgeStyle(k) { return BADGES.find(b => b.k === k) || BADGES[3]; }
+  // 직접 붙이는 뱃지는 경고·주의만 제 색, 나머지(확인·추천·참고·해지·실비 세대 등)는 모두 '유지' 색 — 자동(TA) 뱃지는 원래 색
+  const OWN_COLOR = /^(s-warn|s-care|warn|care)$/;
+  function handLook(k) { const st = badgeStyle(k); return st.txt || OWN_COLOR.test(k) ? st : Object.assign({}, st, { bg: '#1F2937', fg: '#FFFFFF', bd: '#1F2937' }); }
   function drawBadge(cell, b, idx) {
     if (!cell.hasAttribute('data-tce-bdc')) {
       cell.setAttribute('data-tce-bdc', cell.style.getPropertyValue('position') || '-');
       if (getComputedStyle(cell).position === 'static') cell.style.setProperty('position', 'relative');
     }
-    const st = badgeStyle(b.c);
+    const st = idx === 'auto' ? badgeStyle(b.c) : handLook(b.c);
     const xl = b.xl || b.byGen;
     const h = xl ? Math.max(24, Math.min(30, cell.clientHeight - 4)) : b.big ? Math.max(22, Math.min(28, cell.clientHeight - 4)) : idx === 'auto' ? Math.max(16, Math.min(20, cell.clientHeight - 6)) : Math.max(16, Math.min(30, cell.clientHeight - 6));     // 🧲 줄 높이에 맞춤 (자동 뱃지는 작게)
     const auto = idx === 'auto';   // 자동 뱃지(최대 3배 인상 등) — 누르거나 옮길 수 없음
@@ -1853,7 +1862,12 @@
       .bdg.sel{outline:2px solid #6366F1;outline-offset:2px}
       .bt{width:100%;border:0;border-radius:10px;padding:8px 11px;font:inherit;font-size:12.5px;background:#F4F5F9;box-shadow:inset 0 0 0 1px #E6E8EF;outline:none}
       .bt:focus{box-shadow:inset 0 0 0 1.5px #818CF8;background:#fff}
-      .tools button{border:0;border-radius:12px;padding:7px 6px 6px;min-width:52px;white-space:nowrap;background:#F4F5F9;color:#4B5163;font-weight:700;font-size:12.5px;display:flex;flex-direction:column;align-items:center;gap:4px;box-shadow:inset 0 0 0 1px #E6E8EF;transition:background .12s,color .12s,box-shadow .12s}
+      .tools button em{position:absolute;top:3px;left:5px;font:800 9.5px/1 -apple-system,"Pretendard",sans-serif;font-style:normal;color:#9CA3AF}
+      .tools button.sel em{color:rgba(255,255,255,.8)}
+      .hk{display:grid;grid-template-columns:repeat(2,1fr);gap:5px}
+      .hk label{display:flex;align-items:center;justify-content:space-between;gap:6px;white-space:nowrap;font-size:12px;color:#4B5163;background:#F7F8FB;border-radius:9px;padding:4px 6px}
+      .hk select{border:1px solid #E5E7EB;border-radius:6px;font-size:11.5px;padding:1px 2px;background:#fff}
+      .tools button{position:relative;border:0;border-radius:12px;padding:7px 6px 6px;min-width:52px;white-space:nowrap;background:#F4F5F9;color:#4B5163;font-weight:700;font-size:12.5px;display:flex;flex-direction:column;align-items:center;gap:4px;box-shadow:inset 0 0 0 1px #E6E8EF;transition:background .12s,color .12s,box-shadow .12s}
       .tools button i{font-style:normal;font-size:18px;line-height:1}
       .tools button:hover{background:#EEF0FF;color:#4F46E5}
       .tools button.sel{background:linear-gradient(135deg,#6366F1,#8B5CF6);color:#fff;box-shadow:0 6px 16px rgba(99,102,241,.35)}
@@ -1876,20 +1890,20 @@
       <div class="w">
         ${barOpen && enabled ? `<div class="strip">
           <div class="tools">
-            <button data-a="mode-off" class="${!mode ? 'sel' : ''}"><i>👀</i>보기</button>
-            <button data-a="mode-hl" class="${mode === 'hl' ? 'sel' : ''}"><i>🖍</i>형광펜</button>
-            <button data-a="mode-edit" class="${mode === 'edit' ? 'sel' : ''}"><i>✏️</i>글자</button>
-            <button data-a="mode-badge" class="${mode === 'badge' ? 'sel' : ''}"><i>🏷</i>뱃지</button>
-            <button data-a="mode-strike" class="${mode === 'strike' ? 'sel' : ''}"><i style="color:#EF4444;font-weight:900">⟋</i>사선</button>
-            <button data-a="mode-circle" class="${mode === 'circle' ? 'sel' : ''}"><i style="color:#EF4444;font-weight:900">◯</i>원</button>
-            <button data-a="mode-erase" class="${mode === 'erase' ? 'sel' : ''}"><i>🧽</i>지우기</button>
+            <button data-a="mode-off" class="${!mode ? 'sel' : ''}">${hkOf('mode-off') ? `<em>${hkOf('mode-off')}</em>` : ''}<i>👀</i>보기</button>
+            <button data-a="mode-hl" class="${mode === 'hl' ? 'sel' : ''}">${hkOf('mode-hl') ? `<em>${hkOf('mode-hl')}</em>` : ''}<i>🖍</i>형광펜</button>
+            <button data-a="mode-edit" class="${mode === 'edit' ? 'sel' : ''}">${hkOf('mode-edit') ? `<em>${hkOf('mode-edit')}</em>` : ''}<i>✏️</i>글자</button>
+            <button data-a="mode-badge" class="${mode === 'badge' ? 'sel' : ''}">${hkOf('mode-badge') ? `<em>${hkOf('mode-badge')}</em>` : ''}<i>🏷</i>뱃지</button>
+            <button data-a="mode-strike" class="${mode === 'strike' ? 'sel' : ''}">${hkOf('mode-strike') ? `<em>${hkOf('mode-strike')}</em>` : ''}<i style="color:#EF4444;font-weight:900">⟋</i>사선</button>
+            <button data-a="mode-circle" class="${mode === 'circle' ? 'sel' : ''}">${hkOf('mode-circle') ? `<em>${hkOf('mode-circle')}</em>` : ''}<i style="color:#EF4444;font-weight:900">◯</i>원</button>
+            <button data-a="mode-erase" class="${mode === 'erase' ? 'sel' : ''}">${hkOf('mode-erase') ? `<em>${hkOf('mode-erase')}</em>` : ''}<i>🧽</i>지우기</button>
           </div>
         </div>` : ''}
         ${enabled && mode === 'badge' && !bdlHide ? `<div class="bdl">
           <div class="bdh"><b>🏷 뱃지</b><button class="x" data-a="bdl-x" title="닫기">✕</button></div>
-          <div class="r bds">${['s-keep', 's-warn', 's-check', 's-care', 'rec', 'note', 'end'].map(k => BADGES.find(b => b.k === k)).map(b => `<button class="bdg ${curBadge === b.k && !GEN_LIST.includes(customBadge) ? 'sel' : ''}" data-a="bd-${b.k}" style="background:${b.bg};color:${b.fg};box-shadow:inset 0 0 0 1px ${b.bd}">${b.t}</button>`).join('')}</div>
+          <div class="r bds">${['s-keep', 's-warn', 's-check', 's-care', 'rec', 'note', 'end'].map(k => Object.assign({}, handLook(k), { k, t: badgeStyle(k).t })).map(b => `<button class="bdg ${curBadge === b.k && !GEN_LIST.includes(customBadge) ? 'sel' : ''}" data-a="bd-${b.k}" style="background:${b.bg};color:${b.fg};box-shadow:inset 0 0 0 1px ${b.bd}">${b.t}</button>`).join('')}</div>
           <div class="gl">🩺 실비 세대</div>
-          <div class="r bds">${GEN_LIST.map((g, i) => { const b = badgeStyle('rec'); return `<button class="bdg ${customBadge === g ? 'sel' : ''}" data-a="bg-${i}" style="background:${b.bg};color:${b.fg};box-shadow:inset 0 0 0 1px ${b.bd}">${g.replace('🩺 ', '').replace(' 실비', '')}</button>`; }).join('')}</div>
+          <div class="r bds">${GEN_LIST.map((g, i) => { const b = handLook('rec'); return `<button class="bdg ${customBadge === g ? 'sel' : ''}" data-a="bg-${i}" style="background:${b.bg};color:${b.fg};box-shadow:inset 0 0 0 1px ${b.bd}">${g.replace('🩺 ', '').replace(' 실비', '')}</button>`; }).join('')}</div>
           <input class="bt" maxlength="12" placeholder="직접 쓰기 (비우면 '${badgeStyle(curBadge).t}')" value="${customBadge.replace(/"/g, '&quot;')}">
           <div class="tip">칸 누르면 붙이기 · 끌면 옮기기<br>뱃지 누르면 선택 → <b>Del</b> 삭제 · 두 번 누르면 수정</div>
         </div>` : ''}
@@ -1918,6 +1932,8 @@
             ${mode === 'hl' ? `<div class="row2"><span>형광펜 적용</span><div class="seg sm"><button data-a="s-one" class="${scope === 'one' ? 'sel' : ''}">이 고객</button><button data-a="s-all" class="${scope === 'all' ? 'sel' : ''}">모든 고객</button></div></div>` : ''}
             <button class="tg ${diffLeft ? 'sel' : ''}" data-a="diffleft"><span>다른 피보험자 보험 맨 왼쪽</span><s></s></button>
             <button class="chip" data-a="wsettings" style="align-self:flex-start">⚙ 경고 조건 바꾸기</button>
+            <div class="row2"><span>⌨ 도구 단축키 (숫자 키)</span><button class="chip" data-a="hk-reset" style="padding:4px 8px;font-size:11.5px">기본값</button></div>
+            <div class="hk">${TOOLS.map(([a, t]) => `<label>${t}<select data-hk="${a}"><option value="">없음</option>${'1234567890'.split('').map(d => `<option ${hkOf(a) === d ? 'selected' : ''}>${d}</option>`).join('')}</select></label>`).join('')}</div>
             <div class="row2"><span>🎨 페인트프로로 보낼 때</span><div class="seg sm">${[['ask', '물어보기'], ['with', '표시 포함'], ['plain', '순서만']].map(([k, t]) => `<button data-a="pp-${k}" class="${ppMode === k ? 'sel' : ''}">${t}</button>`).join('')}</div></div>
             <button class="tg ${warnOn ? 'sel' : ''}" data-a="warn"><span>⚠ 경고 표시 (갱신·납입 20년↑·CI·보험료)</span><s></s></button>
             <div class="r dz">${ordered ? '<button class="chip" data-a="order-reset">CRM 원래 순서</button>' : ''}<button class="chip" data-a="clr-hl">형광펜 지우기</button><button class="chip" data-a="clr-ed">글자 원래대로</button><button class="chip" data-a="clr-bd">뱃지 지우기</button>${Object.keys(data.warnOff || {}).length ? `<button class="chip" data-a="wo-reset">해제한 경고 ${Object.keys(data.warnOff).length}개 되살리기</button>` : ''}<button class="chip" data-a="clr-all">전부 지우기</button>${rules.length ? `<button class="chip" data-a="clr-rules">모든 고객 형광펜 ${rules.length}개 지우기</button>` : ''}</div>
@@ -1931,6 +1947,12 @@
     barRoot.querySelectorAll('[data-a]').forEach(b => b.addEventListener('click', onBar));
     const bt = barRoot.querySelector('.bt');
     if (bt) { bt.addEventListener('input', () => { customBadge = bt.value; }); bt.addEventListener('keydown', ev => ev.stopPropagation()); }
+    barRoot.querySelectorAll('select[data-hk]').forEach(sel => sel.addEventListener('change', () => {
+      const a = sel.getAttribute('data-hk'), d = sel.value;
+      if (d) Object.keys(hotkeys).forEach(k => { if (k !== a && hotkeys[k] === d) hotkeys[k] = ''; });   // 같은 숫자는 한 도구만
+      hotkeys[a] = d; try { chrome.storage.local.set({ anno_hotkeys: hotkeys }); } catch (x) {}
+      renderBar();
+    }));
     cursorGhost(ghostXY && ghostXY[0], ghostXY && ghostXY[1]);
     dockSig = "#"; placeBar();
   }
@@ -1940,6 +1962,7 @@
     if (a === 'power') { const on = !enabled; if (!on) { mode = ''; consultOn = false; barOpen = false; taOpen = false; clearSel(); closeEditor(); } await setEnabled(on); return; }
     if (a === 'more') { moreOpen = !moreOpen; renderBar(); return; }
     if (a === 'bdl-x') { bdlHide = true; renderBar(); return; }
+    if (a === 'hk-reset') { hotkeys = Object.assign({}, HK0); try { chrome.storage.local.set({ anno_hotkeys: hotkeys }); } catch (x) {} renderBar(); toast('⌨ 단축키를 기본값(왼쪽부터 1·2·3…)으로 돌렸습니다'); return; }
     if (a.startsWith('pp-')) { ppMode = a.slice(3); try { chrome.storage.local.set({ anno_pp_mode: ppMode }); } catch (x) {} renderBar(); toast('🎨 페인트프로로 보낼 때: ' + ({ ask: '매번 물어보기', with: '표시 포함', plain: '순서만 (표시 빼기)' })[ppMode]); return; }
     // TA(경고 상품) 화면으로 — 1차 상담 중이었으면 빠져나와 1차 상담 표시는 숨기고 TA 정보만
     const leaveConsult = () => { if (!inConsult()) return false; consultOn = false; if (CONSULT_TOOLS.test(mode)) mode = ''; clearSel(); closeEditor(); applyAll(); return true; };
@@ -2126,6 +2149,18 @@
     selRepaint();
     toast('▣ 선택됨 — Delete·Backspace 또는 오른쪽 클릭으로 삭제 · Esc 로 해제');
   }
+  document.addEventListener('keydown', ev => {   // ⌨ 숫자 키 → 도구
+    if (!enabled || !cid || !alive() || ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat || !/^[0-9]$/.test(ev.key)) return;
+    const t = ev.composedPath ? ev.composedPath()[0] : ev.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''))) return;
+    if (edBox) return;
+    const path = ev.composedPath ? ev.composedPath() : [];
+    if (path.some(n => n && n.hasAttribute && n.hasAttribute('data-tce-ui'))) return;   // 확장 창(설정·번호 입력 등) 안에서 누른 숫자는 그대로
+    const a = Object.keys(hotkeys).find(k => hotkeys[k] === ev.key); if (!a) return;
+    ev.preventDefault(); ev.stopPropagation();
+    onBar({ currentTarget: { dataset: { a } } });
+    const nm = (TOOLS.find(x => x[0] === a) || [])[1]; if (nm) toast(`⌨ ${ev.key} — ${nm}`);
+  }, true);
   document.addEventListener('keydown', ev => {
     if (!sel || !alive()) return;
     const t = ev.composedPath ? ev.composedPath()[0] : ev.target;
@@ -2137,7 +2172,7 @@
   function cursorGhost(x, y) {
     const show = enabled && mode === 'badge' && cid && alive() && !bdDrag && x != null;
     if (!show) { if (curGhost) { curGhost.remove(); curGhost = null; } return; }
-    const st = badgeStyle(curBadge), t = customBadge.trim() || st.t;
+    const st = handLook(curBadge), t = customBadge.trim() || badgeStyle(curBadge).t;
     if (!curGhost || !curGhost.isConnected) {
       curGhost = document.createElement('div');
       curGhost.setAttribute('data-tce-ui', '1'); curGhost.setAttribute('data-tce-ghost', ''); curGhost.setAttribute('aria-hidden', 'true');
