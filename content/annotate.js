@@ -1572,6 +1572,31 @@
   window.addEventListener('resize', () => drawNums());
 
   let moreOpen = false, lastWarnN = -1, warnShownN = 0, taOpen = false;   // taOpen: 'TA' 를 눌러 경고 상품 버튼을 펼쳤는가
+  // 🧭 CRM 맨 위 메뉴(홈·고객·네비·문의·노하우) 오른쪽에 버튼 줄을 붙임 — 메뉴를 못 찾으면 예전처럼 오른쪽 위에 떠 있음
+  function navDock() {
+    try {
+      const nav = document.querySelector('nav');
+      if (!nav || getComputedStyle(nav).position !== 'fixed') return null;
+      const sp = Array.prototype.find.call(nav.querySelectorAll('span,a'), e => !e.childElementCount && e.textContent.trim() === '노하우');
+      const li = sp && (sp.closest('li') || sp);
+      if (!li) return null;
+      const n = nav.getBoundingClientRect(), r = li.getBoundingClientRect();
+      if (!r.width || n.height < 30 || n.top < -5 || n.top > 80) return null;
+      return { left: Math.round(r.right + 14), top: Math.round(n.top + (n.height - 30) / 2) };
+    } catch (e) { return null; }
+  }
+  let dockSig = '';
+  function placeBar() {
+    if (!barRoot) return;
+    const w = barRoot.querySelector('.w'); if (!w) return;
+    const d = navDock(), sig = d ? d.left + ',' + d.top : '';
+    if (sig === dockSig && w.classList.contains('dock') === !!d) return;
+    dockSig = sig;
+    w.classList.toggle('dock', !!d);
+    w.style.left = d ? d.left + 'px' : ''; w.style.top = d ? d.top + 'px' : '';
+  }
+  setInterval(() => { if (barRoot && alive()) placeBar(); }, 1000);
+  window.addEventListener('resize', () => { dockSig = '#'; placeBar(); });
   function renderBar() {
     if (!onCover()) { if (barHost) barHost.remove(); barHost = null; return; }
     ensureBar();
@@ -1622,6 +1647,17 @@
       .bdh{display:flex;align-items:center;justify-content:space-between;font-size:13px;color:#1F2330}
       .bdh .x{border:0;background:transparent;color:#9CA3AF;font-size:13px;width:24px;height:24px;border-radius:8px}
       .bdh .x:hover{background:#F1F2F7;color:#4B5163}
+      .w.dock{right:auto;align-items:flex-start;gap:6px}
+      .dock .top{gap:6px}
+      .dock .pwr{height:28px}.dock .pwr .kn{width:20px;height:20px}
+      .dock .ta,.dock .an,.dock .wb{height:30px;padding:0 12px;font-size:12.5px;box-shadow:none;display:flex;align-items:center;gap:4px}
+      .dock .an{box-shadow:inset 0 0 0 1.5px #D1D5DB;margin-left:0}
+      .dock .ws{width:30px;height:30px;font-size:14px;box-shadow:inset 0 0 0 1px rgba(17,24,39,.14);margin-left:0}
+      .dock .fab{height:30px;padding:0 12px 0 4px;font-size:12.5px;box-shadow:none}
+      .dock .fab i{width:22px;height:22px;font-size:11.5px;box-shadow:none}
+      .dock .offl{padding:5px 10px;box-shadow:none;background:#F3F4F6}
+      .dock .strip,.dock .bdl{position:static;order:1;animation:none}
+      .dock .p{order:2;max-height:calc(100vh - 90px)}
       .pwr{display:flex;align-items:center;gap:6px;border:0;height:34px;padding:0 11px 0 5px;border-radius:999px;background:#E5E7EB;color:#6B7280;font-size:12px;letter-spacing:.3px;box-shadow:0 2px 8px rgba(17,24,39,.12);cursor:pointer;transition:background .15s}
       .pwr .kn{width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(17,24,39,.3);transition:transform .15s}
       .pwr.on{background:#10B981;color:#fff;flex-direction:row-reverse;padding:0 5px 0 11px}
@@ -1729,6 +1765,7 @@
     const bt = barRoot.querySelector('.bt');
     if (bt) { bt.addEventListener('input', () => { customBadge = bt.value; }); bt.addEventListener('keydown', ev => ev.stopPropagation()); }
     cursorGhost(ghostXY && ghostXY[0], ghostXY && ghostXY[1]);
+    dockSig = "#"; placeBar();
   }
   async function onBar(e) {
     const a = e.currentTarget.dataset.a;
