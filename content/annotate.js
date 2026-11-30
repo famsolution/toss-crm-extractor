@@ -612,6 +612,7 @@
       + 'html[data-tce-consult] .tce-warn,html[data-tce-consult] .tce-warn-t,html[data-tce-consult] [data-tce-bd="auto"]{opacity:.28!important;animation:none!important}'
       + 'html[data-sdh-capturing] .tce-warn{animation:none!important}'
       + 'html[data-sdh-capturing] [data-tce-ghost]{display:none!important}'
+      + 'html[data-tce-consult] [data-tce-hideph]{visibility:hidden!important}'   // 1차 상담: 매니저 의견 '선택해주세요' 숨김
       // 🎨 페인트프로 '순서만' — 넣은 표시(뱃지·사선·원·형광펜·경고)는 빼고 순서·글자 수정만 찍힘
       + 'html[data-sdh-plain] [data-tce-bd],html[data-sdh-plain] [data-tce-strike],html[data-sdh-plain] [data-tce-warn],html[data-sdh-plain] [data-tce-hl]{display:none!important}'
       + 'html[data-sdh-capturing]:not([data-tce-consult]) .tce-warn{opacity:1!important}';
@@ -790,6 +791,7 @@
       if (!enabled || !cid) return;
       const badgeQ = [], strikeQ = [], circleQ = [], yrsQ = [], boxQ = [];
       const consult = inConsult();   // 1차 상담 중
+      document.querySelectorAll('[data-tce-hideph]').forEach(e => e.removeAttribute('data-tce-hideph'));
       let addedAuto = false;
       if (warnOn) { try { scanCI(); } catch (e) {} }
       roots().forEach(root => {
@@ -867,6 +869,18 @@
           //   맨 앞은 유지·경고 뱃지를 붙일 자리로 비워 두고 그 뒤에 (뱃지를 붙이면 그 뒤로 이어짐)
           const cmRow = pt.rows.find(x => /매니저\s*의견/.test(x.p.label)) || pt.rows.find(x => /매니저\s*코멘트/.test(x.p.label));
           const coRow = pt.rows.find(x => /매니저\s*코멘트/.test(x.p.label)) || cmRow;   // 재계약 예정은 매니저 코멘트 칸
+          // 1차 상담: 매니저 의견 칸의 '선택해주세요' 글자는 안 보이게 (칸 자리·크기는 그대로)
+          if (consult) {
+            const opRow = pt.rows.find(x => /매니저\s*의견/.test(x.p.label));
+            if (opRow) opRow.p.prod.forEach(c => {
+              if (!c) return;
+              const PH = /^선택\s*해\s*주세요$/;
+              const cb = Array.prototype.find.call(c.querySelectorAll('[role="combobox"],button'), el => PH.test(ctext(el).trim()));
+              if (cb) { cb.setAttribute('data-tce-hideph', ''); return; }   // 고르기 상자 통째로 (화살표 포함)
+              const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+              for (let n = w.nextNode(); n; n = w.nextNode()) if (PH.test(n.nodeValue.trim()) && n.parentElement && !n.parentElement.closest(OURS_SEL)) n.parentElement.setAttribute('data-tce-hideph', '');
+            });
+          }
           if (cmRow) {
             const nmR = pt.rows.find(x => /^보험명$/.test(x.p.label.trim())) || pt.rows.find(x => x.tr === pt.t.querySelector('tr'));
             const dtR = pt.rows.find(x => nsp(x.p.label) === '계약일');
