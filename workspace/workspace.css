@@ -93,3 +93,8 @@ body.ws-body { display: block; font-size: 15px; background: #fff; }
 .ws-chip.appt { background: #E7F3F8; color: #0B6BCB; border-left: 3px solid #2383E2; }
 .ws-chip.reg { background: #EEF6EE; color: #2F6F3E; }
 .ws-item-c .ws-item-ck { font-size: 16px; line-height: 1; padding-top: 2px; }
+
+/* 👤 일정 속 고객명 — 누르면 고객·건강상태 수정 */
+.ws-cname { cursor: pointer; text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 2px; font-weight: 700; }
+.ws-cname:hover { text-decoration-style: solid; color: #2563EB; }
+.ws-chip.bday { cursor: pointer; }

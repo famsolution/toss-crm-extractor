@@ -94,16 +94,26 @@ function wsRenderCal() {
     const key = _wsYmd(d), md = key.slice(5, 7) + key.slice(8, 10);
     const evs = byDay[key] || [], bs = births[md] || [];
     const cls = ['ws-day', d.getMonth() !== m ? 'out' : '', key === today ? 'today' : '', key === _wsSel ? 'sel' : '', d.getDay() === 0 ? 'sun' : '', d.getDay() === 6 ? 'sat' : ''].join(' ');
-    const chips = bs.map(c => `<div class="ws-chip bday" title="${_wsEsc(c['고객명'])} 생일">🎂 ${_wsEsc(c['고객명'])}</div>`).join('') +
+    const chips = bs.map(c => `<div class="ws-chip bday" data-cust="${_wsEsc(c.id)}" title="${_wsEsc(c['고객명'])} 생일 — 누르면 고객·건강상태 수정">🎂 ${_wsEsc(c['고객명'])}</div>`).join('') +
       evs.slice(0, 4).map(e => { const t = _wsType(e.type);
         if (e.kind) return `<div class="ws-chip ${e.kind}" data-cust="${_wsEsc(e.customerId)}" title="${_wsEsc(e.title)} — 누르면 고객 열기">${e.kind === 'appt' ? '📞 ' : ''}${e.time ? `<b>${_wsEsc(e.time)}</b> ` : ''}${_wsEsc(e.customerName)} <span class="ws-rd">${e.round}차 상담</span></div>`;
         const rd = e.customerId && e.type === '상담' && _wsRoundCache[e.id] ? ` <span class="ws-rd">${_wsRoundCache[e.id]}차</span>` : '';
-        return `<div class="ws-chip${e.done ? ' done' : ''}" data-ev="${e.id}" style="background:${t.bg};color:${t.c}">${e.time ? `<b>${_wsEsc(e.time)}</b> ` : ''}${_wsEsc(e.title || e.customerName || e.type)}${rd}</div>`; }).join('') +
+        return `<div class="ws-chip${e.done ? ' done' : ''}" data-ev="${e.id}" style="background:${t.bg};color:${t.c}">${e.time ? `<b>${_wsEsc(e.time)}</b> ` : ''}${_wsLinkIn(e.title || e.customerName || e.type, e.customerName, _wsCustOf(e))}${rd}</div>`; }).join('') +
       (evs.length > 4 ? `<div class="ws-more">+${evs.length - 4}개 더</div>` : '');
     html += `<div class="${cls}" data-day="${key}"><div class="ws-dnum">${d.getDate()}</div>${chips}</div>`;
   }
   document.getElementById('calGrid').innerHTML = html;
   document.getElementById('calLegend').innerHTML = WS_TYPES.map(t => `<span><i style="background:${t.c}"></i>${t.k}</span>`).join('') + '<span>👤 고객 N차 상담(등록일)</span><span>📞 다음 상담 예약</span><span>🎂 고객 생일</span>';
+}
+// 👤 일정에 붙은 고객 — 고객 id 가 없으면 이름으로 찾음
+function _wsCustOf(e) { if (!e) return ''; if (e.customerId) return e.customerId; const c = _wsFindCust(e.customerName); return c && c.id || ''; }
+// 고객명을 누르면 그 고객의 고객·건강상태 수정 화면이 열리도록 링크로 감쌈
+function _wsNameLink(name, id) { return id ? `<span class="ws-cname" data-cust="${_wsEsc(id)}" title="누르면 ${_wsEsc(name)} 고객·건강상태 수정">${_wsEsc(name)}</span>` : _wsEsc(name); }
+function _wsLinkIn(text, name, id) {
+  text = String(text || ''); name = String(name || '').trim();
+  const i = id && name ? text.indexOf(name) : -1;
+  if (i < 0) return _wsEsc(text);
+  return _wsEsc(text.slice(0, i)) + _wsNameLink(name, id) + _wsEsc(text.slice(i + name.length));
 }
 function _wsMatch(e, q) { return [e.title, e.customerName, e.memo, e.type].join(' ').toLowerCase().includes(q.toLowerCase()); }
 
@@ -137,7 +147,7 @@ function wsRenderSide() {
       <label class="ws-item-ck" title="완료"><input type="checkbox" data-done="${e.id}"${e.done ? ' checked' : ''}></label>
       <div class="ws-item-b">
         <div class="ws-item-t"><span class="ws-tag" style="background:${ty.bg};color:${ty.c}">${_wsEsc(e.type)}</span>${_wsEsc(e.title || '(제목 없음)')}${e.customerId && e.type === '상담' && _wsRoundCache[e.id] ? ` <span class="ws-rd">${_wsRoundCache[e.id]}차</span>` : ''}</div>
-        <div class="ws-item-s">${_wsEsc(e.date.replace(/-/g, '.'))}${e.time ? ' ' + _wsEsc(e.time) : ''}${e.customerName ? ' · 👤 ' + _wsEsc(e.customerName) : ''}</div>
+        <div class="ws-item-s">${_wsEsc(e.date.replace(/-/g, '.'))}${e.time ? ' ' + _wsEsc(e.time) : ''}${e.customerName ? ' · 👤 ' + _wsNameLink(e.customerName, _wsCustOf(e)) : ''}</div>
         ${e.memo ? `<div class="ws-item-m">${_wsEsc(e.memo)}</div>` : ''}
       </div>
     </div>`; }).join('') : `<div class="cred-empty">${q ? '찾는 일정이 없습니다.' : _wsSel ? '이 날은 일정이 없습니다.' : '2주 안에 잡힌 일정이 없습니다.'}</div>`) + add;
