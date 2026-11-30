@@ -247,7 +247,7 @@
     { id: 'renew', on: true, name: '갱신형 보험·특약', conds: [{ f: 'renew', op: 'has', v: '갱신형' }, { f: 'renew', op: 'not', v: '비갱신' }, { f: 'name', op: 'not', v: '실손, 실비' }], show: 'line', at: ['renew'] },
     { id: 'pay20', on: true, name: '납입기간 20년 초과', conds: [{ f: 'payYears', op: 'gt', v: '20' }], show: 'line', at: ['payYears'] },
     { id: 'ci', on: true, name: 'CI 특약', conds: [{ f: 'cov', op: 'has', v: 'CI' }], show: 'badge', at: ['name'], text: '⚠ CI', color: 'warn', count: true, numTag: 'CI' },
-    { id: 'drv', on: true, name: '운전자·화재 보험료', conds: [{ f: 'name', op: 'has', v: '운전자, 화재' }, { f: 'prem', op: 'ge', v: '15000' }], show: 'line', at: ['prem'] },
+    { id: 'drv', on: true, name: '운전자·화재 보험료', conds: [{ f: 'name', op: 'has', v: '운전자, 화재, 하우스, 주택' }, { f: 'prem', op: 'ge', v: '15000' }], show: 'line', at: ['prem'] },
     { id: 'new100', on: true, name: '고액 신규 계약', conds: [{ f: 'prem', op: 'ge', v: '100000' }, { f: 'age', op: 'le', v: '3' }], show: 'line', at: ['prem', 'age'] },
     { id: 'x3', on: true, name: '갱신 인상 안내', conds: [{ f: 'renew', op: 'has', v: '갱신형 보험' }, { f: 'name', op: 'not', v: '실손, 실비' }], show: 'badge', at: ['prem'], text: '최대 3배 인상 예정', color: 'warn', count: false, big: true },
     { id: 'conv', on: true, name: '계약 전환 안내', conds: [{ f: 'name', op: 'has', v: '305, 315, 325, 335, 345, 355' }], show: 'badge', at: ['name'], text: '계약 전환 안내 확인 필요', color: 'warn', count: true },
@@ -267,6 +267,7 @@
       wRules.forEach(r => (r.conds || []).forEach(c => { if (c.f === 'name' && c.op === 'not' && nsp(c.v) === '실손') { c.v = '실손, 실비'; saveWRules(); } }));   // 실비도 실손과 같이 제외
       { const y2 = wRules.find(r => r.id === 'yrs2'); if (y2 && y2.color === 'care' && !y2.__c2) { y2.color = 'note'; y2.__c2 = 1; saveWRules(); } }   // 'N년납 특약'은 보라색
       wRules.forEach(r => { if (r.text === '{100-나이}년 납입') { r.text = '{100-나이}년납'; saveWRules(); } });   // '53년 납입' → '53년납'
+      { const dv = wRules.find(r => r.id === 'drv'); const c = dv && (dv.conds || []).find(c => c.f === 'name' && c.op === 'has'); if (c && !dv.__house) { const ws = wWords(c.v); ['하우스', '주택'].forEach(w => { if (!ws.includes(w)) ws.push(w); }); c.v = ws.join(', '); dv.__house = 1; saveWRules(); } }   // 하우스·주택 = 화재보험
       const x3 = wRules.find(r => r.id === 'x3'); if (x3 && x3.big === undefined) { x3.big = true; saveWRules(); }   // '최대 3배 인상 예정' 크게
       if (old) { const fresh = DEFAULT_WRULES.find(d => d.id === 'yrs'); old.conds = JSON.parse(JSON.stringify(fresh.conds)); old.name = fresh.name; saveWRules(); }
       // 업데이트로 새로 생긴 기본 조건은 한 번만 더해 줌 (지운 기본 조건은 되살리지 않음)
