@@ -694,7 +694,8 @@
     }
     return null;
   }
-  function drawCircle(cell, word) {
+  // ◯ 빨간 둥근 테두리 (예전 타원 → 둥근 네모). auto=true 는 1차 상담의 25년납 이상 자동 표시
+  function drawCircle(cell, word, auto) {
     if (getComputedStyle(cell).display === 'none') return;
     const f = wordRect(cell, word) || wordRect(cell, ''); if (!f) return;
     if (!cell.hasAttribute('data-tce-bdc')) {
@@ -702,15 +703,16 @@
       if (getComputedStyle(cell).position === 'static') cell.style.setProperty('position', 'relative');
     }
     const { q, box } = f; const k = box.width ? cell.offsetWidth / box.width : 1;
-    const px = Math.max(7, q.height * 0.45), py = Math.max(4, q.height * 0.32);
+    const px = Math.max(5, q.height * 0.3), py = Math.max(3, q.height * 0.2);
     const x = (q.left - box.left) * k - cell.clientLeft - px, y = (q.top - box.top) * k - cell.clientTop - py, w = q.width * k + px * 2, h = q.height * k + py * 2;
     const NS = 'http://www.w3.org/2000/svg';
-    const sv = document.createElementNS(NS, 'svg'); sv.setAttribute('data-tce-strike', ''); sv.setAttribute('data-tce-circle', word || ''); sv.setAttribute('aria-hidden', 'true');
+    const sv = document.createElementNS(NS, 'svg'); sv.setAttribute('data-tce-strike', ''); if (auto) sv.setAttribute('data-tce-auto', ''); else sv.setAttribute('data-tce-circle', word || ''); sv.setAttribute('aria-hidden', 'true');
     sv.setAttribute('width', w.toFixed(1)); sv.setAttribute('height', h.toFixed(1)); sv.setAttribute('viewBox', `0 0 ${w.toFixed(1)} ${h.toFixed(1)}`);
     sv.style.cssText = `position:absolute;left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;pointer-events:none;z-index:4;overflow:visible`;
-    const el = document.createElementNS(NS, 'ellipse');
-    el.setAttribute('cx', (w / 2).toFixed(1)); el.setAttribute('cy', (h / 2).toFixed(1)); el.setAttribute('rx', (w / 2 - 1.5).toFixed(1)); el.setAttribute('ry', (h / 2 - 1.5).toFixed(1));
-    el.setAttribute('fill', 'none'); el.setAttribute('stroke', '#EF4444'); el.setAttribute('stroke-width', '2.5');
+    const el = document.createElementNS(NS, 'rect'), sw = 3;
+    el.setAttribute('x', (sw / 2).toFixed(1)); el.setAttribute('y', (sw / 2).toFixed(1)); el.setAttribute('width', (w - sw).toFixed(1)); el.setAttribute('height', (h - sw).toFixed(1));
+    el.setAttribute('rx', Math.min((h - sw) / 2, 9).toFixed(1));
+    el.setAttribute('fill', 'none'); el.setAttribute('stroke', '#EF4444'); el.setAttribute('stroke-width', String(sw));
     sv.appendChild(el); cell.appendChild(sv);
   }
   // 누른 자리의 낱말 (숫자+년, 또는 띄어쓰기로 나뉜 한 덩어리)
@@ -738,7 +740,8 @@
       try { document.documentElement.toggleAttribute('data-tce-consult', !!(enabled && /^(badge|strike|circle|erase)$/.test(mode))); } catch (e) {}   // 1차 상담 중 표시
       unWarnAll(); unBadgeAll(); unpaintAll(); restoreEdits(); unhideAll(); hiddenN = 0;
       if (!enabled || !cid) return;
-      const badgeQ = [], strikeQ = [], circleQ = [];
+      const badgeQ = [], strikeQ = [], circleQ = [], yrsQ = [], boxQ = [];
+      const consult = !!(enabled && /^(badge|strike|circle|erase)$/.test(mode));   // 1차 상담 중
       if (warnOn) { try { scanCI(); } catch (e) {} }
       roots().forEach(root => {
         const scan = scanRoot(root);
@@ -768,6 +771,7 @@
                 cov: covText.get(name) || '', who: key && diff.has(key) ? 'other' : 'self', paid: num(txt('paid')), total: num(txt('total')) };
               const wo = data.warnOff || {};
               if (key && wo[key + '|*']) continue;   // 이 보험 경고 모두 해제
+              let yrsTo = null;   // 1차 상담: 갱신형 보험 납입기간을 100세 기준 연수로 바꿔 보여 줌
               wRules.forEach(rule => {
                 if (!rule.on || !(rule.conds || []).length || !rule.conds.every(c => wTest(c, vals))) return;
                 let shown = false;
@@ -777,6 +781,7 @@
                   if (key && wo[key + '|' + rowLabel]) return;   // 이 칸 경고만 해제
                   if (rule.show === 'badge') {
                     const left100 = ageM ? 100 - +ageM[1] : null;
+                    if (consult && rule.id === 'yrs' && f === 'payYears' && left100 != null && root === document) { yrsTo = left100; yrsQ.push([c, left100]); shown = true; return; }   // 뱃지 대신 납입기간 숫자를 바꿈
                     const tot100 = left100 != null && vals.prem != null ? (vals.paid || 0) + vals.prem * 12 * left100 : null;
                     const t = String(rule.text || '').replace(/\{100-나이\}/g, left100 != null ? String(left100) : '?')
                       .replace(/\{납입년\}/g, vals.payYears != null ? String(vals.payYears) : '?')
@@ -795,6 +800,8 @@
                   if (!hc || !hc.hasAttribute(HIDE)) { warnKeys.add(key); if (rule.numTag) { if (!tagKeys.has(key)) tagKeys.set(key, new Set()); tagKeys.get(key).add(rule.numTag); } }
                 }
               });
+              // 1차 상담: 25년납 이상(바꾼 연수 포함)은 납입기간 숫자에 빨간 둥근 테두리
+              if (consult && root === document) { const pc = cellOf('payYears'), y = yrsTo != null ? yrsTo : yrs; if (pc && y != null && y >= 25) boxQ.push(pc); }
             }
           }
           // 🩺 실비(실손) 보험은 '매니저 코멘트' 칸에 몇 세대 실비인지 (계약일 기준, 화면·이미지에만 — CRM 코멘트는 안 바꿈)
@@ -827,11 +834,22 @@
           });
         });
       });
+      // 1차 상담: 갱신형 보험 납입기간 '20년' → '56년' (화면·이미지에만, 다음 그리기 때 restoreEdits 가 되돌림)
+      yrsQ.forEach(([c, n]) => {
+        const list = textNodes(c), hit = list.find(x => /\d+\s*년/.test(x.nodeValue)); if (!hit) return;
+        if (!editedNodes.has(c)) editedNodes.set(c, list.map(x => ({ node: x, orig: x.nodeValue })));
+        hit.nodeValue = hit.nodeValue.replace(/\d+(\s*년)/, n + '$1');
+      });
       drawAll();
       badgeQ.forEach(([c, b, bi]) => drawBadge(c, b, bi));
       autoCells.forEach(layoutAuto); autoCells.clear();
       strikeQ.forEach(drawStrike);
       circleQ.forEach(([c, w]) => drawCircle(c, w));
+      boxQ.forEach(c => {
+        const m = textNodes(c).map(x => x.nodeValue).join('').match(/\d+\s*년/); if (!m) return;
+        if (Array.prototype.some.call(c.querySelectorAll('[data-tce-circle]'), e => e.getAttribute('data-tce-circle') === m[0])) return;   // 직접 그린 원이 있으면 그것만
+        drawCircle(c, m[0], true);
+      });
       selRepaint();
     } finally { setTimeout(() => { applying = false; }, 0); }
     setTimeout(syncWarnCount, 0);
@@ -1905,7 +1923,7 @@
     if (!cell) return null;
     opt = opt || {};
     const pad = opt.pad == null ? 5 : opt.pad; let best = null, bestA = Infinity;
-    cell.querySelectorAll('[data-tce-bd]:not([data-tce-bd="auto"]),[data-tce-strike]').forEach(el => {
+    cell.querySelectorAll('[data-tce-bd]:not([data-tce-bd="auto"]),[data-tce-strike]:not([data-tce-auto])').forEach(el => {
       const r = el.getBoundingClientRect();
       if (x < r.left - pad || x > r.right + pad || y < r.top - pad || y > r.bottom + pad) return;
       // 사선은 선 가까이(왼쪽 아래 → 오른쪽 위), 원은 타원 안만 — 겹쳐 있어도 누른 것을 고르게
