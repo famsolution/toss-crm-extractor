@@ -638,7 +638,8 @@
       if (getComputedStyle(cell).position === 'static') cell.style.setProperty('position', 'relative');
     }
     const st = badgeStyle(b.c);
-    const h = b.big ? Math.max(22, Math.min(28, cell.clientHeight - 4)) : idx === 'auto' ? Math.max(16, Math.min(20, cell.clientHeight - 6)) : Math.max(16, Math.min(30, cell.clientHeight - 6));     // 🧲 줄 높이에 맞춤 (자동 뱃지는 작게)
+    const xl = b.xl || b.byGen;
+    const h = xl ? Math.max(24, Math.min(30, cell.clientHeight - 4)) : b.big ? Math.max(22, Math.min(28, cell.clientHeight - 4)) : idx === 'auto' ? Math.max(16, Math.min(20, cell.clientHeight - 6)) : Math.max(16, Math.min(30, cell.clientHeight - 6));     // 🧲 줄 높이에 맞춤 (자동 뱃지는 작게)
     const auto = idx === 'auto';   // 자동 뱃지(최대 3배 인상 등) — 누르거나 옮길 수 없음
     const el = document.createElement('div');
     el.setAttribute(BD, String(idx)); el.setAttribute('aria-hidden', 'true');
@@ -651,7 +652,7 @@
     el.style.cssText = `position:absolute;z-index:3;top:50%;transform:translateY(-50%);height:${h}px;left:0;box-sizing:border-box;`
       + (st.txt ? `display:flex;align-items:center;padding:0 1px;color:${st.fg};font:${fwTxt} ${fsTxt}px/1 ${cmtRow ? cellCs.fontFamily : '"Pretendard","Toss Product Sans",-apple-system,"Malgun Gothic",sans-serif'};`
         : `display:flex;align-items:center;padding:0 ${Math.round(h * 0.38)}px;border-radius:${Math.round(h * 0.32)}px;`
-      + `background:${st.bg};color:${st.fg};box-shadow:inset 0 0 0 1px ${st.bd};font:${b.big ? 800 : 700} ${Math.max(11, Math.round(h * (b.big ? 0.58 : 0.5)))}px/1 "Pretendard","Toss Product Sans",-apple-system,"Malgun Gothic",sans-serif;`)
+      + `background:${st.bg};color:${st.fg};box-shadow:inset 0 0 0 1px ${st.bd};font:${b.big || xl ? 800 : 700} ${Math.max(11, Math.round(h * (xl ? 0.62 : b.big ? 0.58 : 0.5)))}px/1 "Pretendard","Toss Product Sans",-apple-system,"Malgun Gothic",sans-serif;`)
       + `white-space:nowrap;letter-spacing:-.2px;pointer-events:${mode === 'badge' && !auto ? 'auto' : 'none'};cursor:${mode === 'badge' && !auto ? 'grab' : 'default'};user-select:none;`;
     cell.appendChild(el);
     // 🧲 가로도 자석 — 글자 바로 뒤('a') 또는 칸 오른쪽 끝('r')에 붙는다. 같은 칸 여러 개면 나란히.
@@ -912,14 +913,14 @@
               if (!/실손|실비/.test(name) && !/실손의료|실비/.test(covText.get(name) || '')) return;
               const g = silsonGen(ctext(dtR.p.prod[j])); if (!g) return;
               const cc = cmRow.p.prod[j]; if (!cc) return;
-              cc.__bdReserve = 52;
               const gkey = keys[j];
+              if (consult) cc.__bdReserve = 52;   // 유지·경고 뱃지 자리는 1차 상담 때만 (TA 화면에선 세대 뱃지를 줄이지 않게)
               if (consult && root === document && gkey) {   // 1차 상담: 고치고 지울 수 있는 뱃지로 (지우면 다시 안 붙음)
                 if (!(data.genOff || {})[gkey] && !data.badges.some(b => b.byGen && b.col === gkey && b.sec === pt.sec)) {
-                  data.badges.push({ sec: pt.sec, row: cmRow.p.label, col: gkey, pos: 'a', c: 'rec', t: `🩺 ${g} 실비`, byGen: 1, big: true });
+                  data.badges.push({ sec: pt.sec, row: cmRow.p.label, col: gkey, pos: 'a', c: 'rec', t: `🩺 ${g} 실비`, byGen: 1, xl: true });
                   addedAuto = true;
                 }
-              } else badgeQ.push([cc, { c: 'rec', t: `🩺 ${g} 실비`, pos: 'a', big: true }, 'auto']);
+              } else badgeQ.push([cc, { c: 'rec', t: `🩺 ${g} 실비`, pos: 'a', xl: true }, 'auto']);
               const rc = silsonRenew(g, ctext(dtR.p.prod[j])), co = coRow.p.prod[j];
               if (rc && rc.y && co) {
                 const rt = `${String(rc.y).slice(2)}년 재계약`, key = keys[j];
