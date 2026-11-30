@@ -648,7 +648,7 @@
       cell.setAttribute('data-tce-bdc', cell.style.getPropertyValue('position') || '-');
       if (getComputedStyle(cell).position === 'static') cell.style.setProperty('position', 'relative');
     }
-    const st = idx === 'auto' ? badgeStyle(b.c) : handLook(b.c);
+    const st = idx === 'auto' || b.byGen || GEN_LIST.includes(b.t) ? badgeStyle(b.c) : handLook(b.c);   // TA 에서 온 뱃지(실비 세대)는 TA 색 그대로
     const xl = b.xl || b.byGen;
     const h = xl ? Math.max(24, Math.min(30, cell.clientHeight - 4)) : b.big ? Math.max(22, Math.min(28, cell.clientHeight - 4)) : idx === 'auto' ? Math.max(16, Math.min(20, cell.clientHeight - 6)) : Math.max(16, Math.min(30, cell.clientHeight - 6));     // 🧲 줄 높이에 맞춤 (자동 뱃지는 작게)
     const auto = idx === 'auto';   // 자동 뱃지(최대 3배 인상 등) — 누르거나 옮길 수 없음
@@ -1903,7 +1903,7 @@
           <div class="bdh"><b>🏷 뱃지</b><button class="x" data-a="bdl-x" title="닫기">✕</button></div>
           <div class="r bds">${['s-keep', 's-warn', 's-check', 's-care', 'rec', 'note', 'end'].map(k => Object.assign({}, handLook(k), { k, t: badgeStyle(k).t })).map(b => `<button class="bdg ${curBadge === b.k && !GEN_LIST.includes(customBadge) ? 'sel' : ''}" data-a="bd-${b.k}" style="background:${b.bg};color:${b.fg};box-shadow:inset 0 0 0 1px ${b.bd}">${b.t}</button>`).join('')}</div>
           <div class="gl">🩺 실비 세대</div>
-          <div class="r bds">${GEN_LIST.map((g, i) => { const b = handLook('rec'); return `<button class="bdg ${customBadge === g ? 'sel' : ''}" data-a="bg-${i}" style="background:${b.bg};color:${b.fg};box-shadow:inset 0 0 0 1px ${b.bd}">${g.replace('🩺 ', '').replace(' 실비', '')}</button>`; }).join('')}</div>
+          <div class="r bds">${GEN_LIST.map((g, i) => { const b = badgeStyle('rec'); return `<button class="bdg ${customBadge === g ? 'sel' : ''}" data-a="bg-${i}" style="background:${b.bg};color:${b.fg};box-shadow:inset 0 0 0 1px ${b.bd}">${g.replace('🩺 ', '').replace(' 실비', '')}</button>`; }).join('')}</div>
           <input class="bt" maxlength="12" placeholder="직접 쓰기 (비우면 '${badgeStyle(curBadge).t}')" value="${customBadge.replace(/"/g, '&quot;')}">
           <div class="tip">칸 누르면 붙이기 · 끌면 옮기기<br>뱃지 누르면 선택 → <b>Del</b> 삭제 · 두 번 누르면 수정</div>
         </div>` : ''}
@@ -2172,7 +2172,7 @@
   function cursorGhost(x, y) {
     const show = enabled && mode === 'badge' && cid && alive() && !bdDrag && x != null;
     if (!show) { if (curGhost) { curGhost.remove(); curGhost = null; } return; }
-    const st = handLook(curBadge), t = customBadge.trim() || badgeStyle(curBadge).t;
+    const st = GEN_LIST.includes(customBadge.trim()) ? badgeStyle(curBadge) : handLook(curBadge), t = customBadge.trim() || badgeStyle(curBadge).t;
     if (!curGhost || !curGhost.isConnected) {
       curGhost = document.createElement('div');
       curGhost.setAttribute('data-tce-ui', '1'); curGhost.setAttribute('data-tce-ghost', ''); curGhost.setAttribute('aria-hidden', 'true');
