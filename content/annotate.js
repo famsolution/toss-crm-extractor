@@ -651,7 +651,8 @@
   const autoCells = new Set();
   function layoutAuto(cell) {
     const list = cell.__autoBd || []; cell.__autoBd = null; if (!list.length) return;
-    const W = cell.clientWidth, H = cell.clientHeight; const start = cell.__bdSlot ? cell.__bdSlot.a : badgeTextEnd(cell) + 6;
+    const W = cell.clientWidth, H = cell.clientHeight; let start = cell.__bdSlot ? cell.__bdSlot.a : badgeTextEnd(cell) + 6;
+    if (cell.__bdReserve) { if (!cell.querySelector('[' + BD + ']:not([' + BD + '="auto"])')) start += cell.__bdReserve; cell.__bdReserve = 0; }   // 유지·경고 뱃지 자리
     const room = Math.max(20, W - 3 - start);
     const size = (x, fs, hh) => {
       x.el.style.fontSize = Math.max(7, fs).toFixed(1) + 'px';
@@ -847,8 +848,9 @@
               if (consult && root === document) { const pc = cellOf('payYears'), y = yrsTo != null ? yrsTo : yrs; if (pc && y != null && y >= 25) boxQ.push(pc); }
             }
           }
-          // 🩺 실비(실손) 보험은 '매니저 코멘트' 칸에 몇 세대 실비인지 (계약일 기준, 화면·이미지에만 — CRM 코멘트는 안 바꿈)
-          const cmRow = pt.rows.find(x => /매니저\s*코멘트/.test(x.p.label));
+          // 🩺 실비(실손) 보험은 '매니저 의견' 칸(없으면 '매니저 코멘트')에 몇 세대 실비인지·재가입 시점 (계약일 기준, 화면·이미지에만)
+          //   맨 앞은 유지·경고 뱃지를 붙일 자리로 비워 두고 그 뒤에 (뱃지를 붙이면 그 뒤로 이어짐)
+          const cmRow = pt.rows.find(x => /매니저\s*의견/.test(x.p.label)) || pt.rows.find(x => /매니저\s*코멘트/.test(x.p.label));
           if (cmRow) {
             const nmR = pt.rows.find(x => /^보험명$/.test(x.p.label.trim())) || pt.rows.find(x => x.tr === pt.t.querySelector('tr'));
             const dtR = pt.rows.find(x => nsp(x.p.label) === '계약일');
@@ -857,6 +859,7 @@
               if (!/실손|실비/.test(name) && !/실손의료|실비/.test(covText.get(name) || '')) return;
               const g = silsonGen(ctext(dtR.p.prod[j])); if (!g) return;
               const cc = cmRow.p.prod[j]; if (!cc) return;
+              cc.__bdReserve = 52;
               badgeQ.push([cc, { c: 'rec', t: `🩺 ${g} 실비`, pos: 'a', big: true }, 'auto']);
               const rc = silsonRenew(g, ctext(dtR.p.prod[j]));
               if (rc) badgeQ.push([cc, { c: rc.soon ? 'warn' : 'note', t: rc.t, pos: 'a', big: true }, 'auto']);
@@ -930,7 +933,7 @@
     if (e.target.closest && e.target.closest(passSel) && cell.contains(e.target.closest(passSel))) return true;
     const tr = cell.closest('tr'), first = tr && tr.firstElementChild;
     const rowName = first ? (first.textContent || '').trim() : '';
-    if (/^매니저\s*(의견|코멘트)/.test(rowName)) return true;
+    if (/^매니저\s*(의견|코멘트)/.test(rowName) && !/^(badge|strike|circle|erase)$/.test(mode)) return true;   // 1차 상담 도구는 매니저 의견 칸에도 붙임
     if (mode === 'edit') { const loc = locate(cell); if (!loc || !loc.row || loc.isLabel) return true; }
     return false;
   }
