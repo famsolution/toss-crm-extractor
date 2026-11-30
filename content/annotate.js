@@ -868,7 +868,16 @@
               cc.__bdReserve = 52;
               badgeQ.push([cc, { c: 'rec', t: `🩺 ${g} 실비`, pos: 'a', big: true }, 'auto']);
               const rc = silsonRenew(g, ctext(dtR.p.prod[j])), co = coRow.p.prod[j];
-              if (rc && rc.y && co) badgeQ.push([co, { c: rc.soon ? 't-red' : 't-black', t: `${String(rc.y).slice(2)}년 재계약`, pos: 'a' }, 'auto']);   // 상자 없이 글자만 (예: 35년 재계약)
+              if (rc && rc.y && co) {
+                const rt = `${String(rc.y).slice(2)}년 재계약`, key = keys[j];
+                // 1차 상담 중에는 고치고 지울 수 있는 진한 글자로 (한 번 지우면 다시 안 붙음), TA 화면에선 자동 표시
+                if (consult && root === document && key) {
+                  if (!(data.renewOff || {})[key] && !data.badges.some(b => b.byRenew && b.col === key && b.sec === pt.sec)) {
+                    data.badges.push({ sec: pt.sec, row: coRow.p.label, col: key, pos: 'a', c: rc.soon ? 't-red' : 't-black', t: rt, byRenew: 1 });
+                    addedAuto = true;
+                  }
+                } else badgeQ.push([co, { c: rc.soon ? 't-red' : 't-black', t: rt, pos: 'a' }, 'auto']);   // 상자 없이 글자만 (예: 35년 재계약)
+              }
             });
           }
           pt.rows.forEach(({ p }) => {
@@ -2017,7 +2026,10 @@
     return Array.prototype.find.call(cell.children, c => c.hasAttribute(HL)) || null;
   }
   // 자동으로 붙인 '추가납' 금액을 지우면 그 보험엔 다시 붙이지 않음
-  function addOff(b) { if (b && b.byAdd) { data.addOff = data.addOff || {}; data.addOff[b.col] = 1; } }
+  function addOff(b) {
+    if (b && b.byAdd) { data.addOff = data.addOff || {}; data.addOff[b.col] = 1; }
+    if (b && b.byRenew) { data.renewOff = data.renewOff || {}; data.renewOff[b.col] = 1; }
+  }
   async function deleteObj(key, loc) {
     const same = v => v.sec === loc.sec && v.row === loc.row && v.col === loc.col;
     let msg = '';
