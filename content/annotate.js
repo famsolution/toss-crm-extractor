@@ -2284,13 +2284,21 @@
   }
   // 뱃지 끌어 옮기기 — 놓은 칸에 🧲 붙음(줄 높이에 맞춤). 표 밖에 놓거나 그냥 한 번 누르면 지움.
   let bdDrag = null;
+  // 넣은 표시(뱃지·사선·원)는 어떤 도구를 골랐든 누르면 선택, 끌면 옮김 (뱃지는 칸에 자석처럼). 지우기 도구는 누르면 지움
   document.addEventListener('pointerdown', ev => {
-    if (ev.button !== 0 || !enabled || mode !== 'badge' || !cid) return;
-    const el = ev.target && ev.target.closest && ev.target.closest('[' + BD + ']');
-    if (!el) return;
+    if (ev.button !== 0 || !enabled || !cid || mode === 'erase' || !alive()) return;
+    if (ev.composedPath && ev.composedPath().some(n => n && n.hasAttribute && n.hasAttribute('data-tce-ui'))) return;
+    let el = ev.target && ev.target.closest && ev.target.closest('[' + BD + ']:not([' + BD + '="auto"])');
+    if (!el) {
+      const cell = ev.target && ev.target.closest && ev.target.closest('td,th');
+      if (!cell || !cell.closest('table')) return;
+      el = eraseHit(cell, ev.clientX, ev.clientY, { pad: 0, noHl: true });
+      if (!el) return;
+    }
     ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation();
-    const r = el.getBoundingClientRect();
-    bdDrag = { idx: Number(el.getAttribute(BD)), el, sx: ev.clientX, sy: ev.clientY, ox: ev.clientX - r.left, oy: ev.clientY - r.top, moved: false, ghost: null };
+    const r = el.getBoundingClientRect(), cell0 = el.closest('td,th');
+    bdDrag = { kind: el.hasAttribute(BD) ? 'b' : objKey(el)[0], key: objKey(el), idx: el.hasAttribute(BD) ? Number(el.getAttribute(BD)) : -1, el, cell0, loc0: cell0 && locate(cell0),
+      sx: ev.clientX, sy: ev.clientY, ox: ev.clientX - r.left, oy: ev.clientY - r.top, moved: false, ghost: null };
   }, true);
   document.addEventListener('pointermove', ev => {
     const d = bdDrag; if (!d) return;
@@ -2299,8 +2307,9 @@
     if (!d.moved) {
       d.moved = true;
       const r = d.el.getBoundingClientRect();
-      d.ghost = d.el.cloneNode(true); d.ghost.removeAttribute(BD); d.ghost.setAttribute('data-tce-ui', '1'); d.ghost.setAttribute('data-tce-ghost', '');
-      d.ghost.style.cssText = d.el.style.cssText + `;position:fixed;transform:none;top:0;left:0;width:${r.width}px;pointer-events:none;z-index:2147483646;box-shadow:0 8px 20px rgba(17,24,39,.25);`;
+      d.ghost = d.el.cloneNode(true); d.ghost.removeAttribute(BD); d.ghost.removeAttribute('data-tce-strike'); d.ghost.removeAttribute('data-tce-circle');
+      d.ghost.setAttribute('data-tce-ui', '1'); d.ghost.setAttribute('data-tce-ghost', '');
+      d.ghost.style.cssText = d.el.style.cssText + `;position:fixed;transform:none;top:0;left:0;width:${r.width}px;height:${r.height}px;pointer-events:none;z-index:2147483646;opacity:.85;` + (d.kind === 'b' ? 'box-shadow:0 8px 20px rgba(17,24,39,.25);' : '');
       document.documentElement.appendChild(d.ghost);
       d.el.classList.add('tce-drag');
     }
@@ -2309,6 +2318,10 @@
     const under = document.elementFromPoint(ev.clientX, ev.clientY);
     const cell = under && under.closest && under.closest('td,th');
     let gx = x;
+    if (d.kind !== 'b') {   // 사선·원은 손 따라, 놓을 칸 안에서는 세로 가운데
+      if (cell && cell.closest('table')) { const cr = cell.getBoundingClientRect(); y = cr.top + cr.height / 2 - d.ghost.offsetHeight / 2; d.ghost.style.opacity = '.9'; } else d.ghost.style.opacity = '.4';
+      d.ghost.style.left = x + 'px'; d.ghost.style.top = y + 'px'; return;
+    }
     if (cell && cell.closest('table') && !cell.contains(d.el)) {
       const cr = cell.getBoundingClientRect(); y = cr.top + cr.height / 2 - d.ghost.offsetHeight / 2; d.ghost.style.opacity = '1';
       gx = badgeSide(cell, ev.clientX) === 'r' ? cr.right - 4 - d.ghost.offsetWidth : cr.left + badgeTextEnd(cell) + 6;
@@ -2320,14 +2333,32 @@
     const d = bdDrag; if (!d) return; bdDrag = null;
     dragDoneAt = Date.now();
     ev.preventDefault(); ev.stopPropagation();
-    const b = data.badges[d.idx];
     if (d.ghost) d.ghost.remove();
-    if (!b) return;
-    if (!d.moved) {   // 한 번 누르면 선택 (두 번 누르면 수정 창)
-      const cell = d.el.closest('td,th'); const loc = cell && locate(cell);
-      if (loc) selectObj(d.el, cell, loc);
+    if (d.el) d.el.classList.remove('tce-drag');
+    if (!d.moved) {   // 한 번 누르면 선택 (뱃지는 두 번 누르면 수정 창)
+      if (d.cell0 && d.loc0) selectObj(d.el, d.cell0, d.loc0);
       return;
     }
+    if (d.kind !== 'b') {   // ⟋ 사선 · ◯ 원 옮기기
+      const under = document.elementFromPoint(ev.clientX, ev.clientY);
+      const cell = under && under.closest && under.closest('td,th');
+      const loc = cell && cell.closest('table') ? locate(cell) : null;
+      const o = d.loc0; if (!o) return;
+      const same = v => v.sec === o.sec && v.row === o.row && v.col === o.col;
+      snapshot();
+      if (!loc || !loc.row || loc.isLabel) { await deleteObj(d.key, o); return; }   // 표 밖에 놓으면 지움
+      if (d.kind === 's') {
+        data.strikes = data.strikes.filter(v => !same(v));
+        if (!data.strikes.some(v => v.sec === loc.sec && v.row === loc.row && v.col === loc.col)) data.strikes.push({ sec: loc.sec, row: loc.row, col: loc.col });
+        data.badges.forEach(b => { if (b.byStrike && same(b)) Object.assign(b, { sec: loc.sec, row: loc.row, col: loc.col }); });   // 사선 옆 금액도 함께
+      } else {
+        const w0 = d.key.slice(2), i = data.circles.findIndex(v => same(v) && (v.w || '') === w0);
+        if (i >= 0) data.circles[i] = { sec: loc.sec, row: loc.row, col: loc.col, w: wordAt(cell, ev.clientX, ev.clientY) || '' };
+      }
+      clearSel(); await saveCustomer(); applyAll(); renderBar(); toast(d.kind === 's' ? '⟋ 사선을 옮겼습니다' : '◯ 원을 옮겼습니다'); return;
+    }
+    const b = data.badges[d.idx];
+    if (!b) return;
     const under = document.elementFromPoint(ev.clientX, ev.clientY);
     const cell = under && under.closest && under.closest('td,th');
     const loc = cell && cell.closest('table') ? locate(cell) : null;
