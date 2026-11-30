@@ -857,9 +857,12 @@
               if (h) paint(c, h.color);
               const ed = data.edits.find(x => x.sec === pt.sec && x.row === p.label && x.col === key);
               if (ed) setCellText(c, ed.text, ed.color);
-              data.badges.forEach((b, bi) => { if (b.sec === pt.sec && b.row === p.label && b.col === key && (consult || !b.byAdd)) badgeQ.push([c, b, bi]); });   // 추가납 금액은 1차 상담 중에만
-              if ((data.strikes || []).some(x => x.sec === pt.sec && x.row === p.label && x.col === key)) strikeQ.push(c);
-              (data.circles || []).forEach(x => { if (x.sec === pt.sec && x.row === p.label && x.col === key) circleQ.push([c, x.w]); });
+              // 1차 상담에서 넣은 것(뱃지·사선·원·사선 옆 금액·추가납)은 1차 상담 중에만 — TA 화면에는 TA 정보만
+              if (consult) {
+                data.badges.forEach((b, bi) => { if (b.sec === pt.sec && b.row === p.label && b.col === key) badgeQ.push([c, b, bi]); });
+                if ((data.strikes || []).some(x => x.sec === pt.sec && x.row === p.label && x.col === key)) strikeQ.push(c);
+                (data.circles || []).forEach(x => { if (x.sec === pt.sec && x.row === p.label && x.col === key) circleQ.push([c, x.w]); });
+              }
             });
           });
         });
@@ -1842,8 +1845,10 @@
     if (a === 'more') { moreOpen = !moreOpen; renderBar(); return; }
     if (a === 'bdl-x') { bdlHide = true; renderBar(); return; }
     if (a.startsWith('pp-')) { ppMode = a.slice(3); try { chrome.storage.local.set({ anno_pp_mode: ppMode }); } catch (x) {} renderBar(); toast('🎨 페인트프로로 보낼 때: ' + ({ ask: '매번 물어보기', with: '표시 포함', plain: '순서만 (표시 빼기)' })[ppMode]); return; }
-    if (a === 'ta') { taOpen = true; renderBar(); return; }
-    if (a === 'warnleft') { warnLeft(); return; }
+    // TA(경고 상품) 화면으로 — 1차 상담 중이었으면 빠져나와 1차 상담 표시는 숨기고 TA 정보만
+    const leaveConsult = () => { if (!/^(badge|strike|circle|erase)$/.test(mode)) return false; mode = ''; clearSel(); closeEditor(); applyAll(); return true; };
+    if (a === 'ta') { taOpen = true; if (leaveConsult()) toast('⚠ TA 화면 — 1차 상담 표시는 숨겼습니다 (📊 1차 상담을 누르면 다시 보임)'); renderBar(); return; }
+    if (a === 'warnleft') { if (leaveConsult()) renderBar(); warnLeft(); return; }
     if (a === 'warnside') { warnSide = warnSide === 'R' ? 'L' : 'R'; try { chrome.storage.local.set({ anno_warn_side: warnSide }); } catch (x) {} renderBar(); toast(`⚠ 경고 보험을 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 — '⚠ 경고 상품'을 누르세요`); return; }
     if (a === 'wsettings') { openWarnSettings(); return; }
     if (a === 'analysis') { mode = 'badge'; bdlHide = false; closeEditor(); barOpen = true; applyAll(); renderBar(); toast('📊 1차 상담 — 경고 상품을 오른쪽으로 모읍니다 · 뱃지(유지·경고·확인·주의)를 고르고 칸을 누르세요'); setTimeout(() => warnLeft('R'), 300); return; }
