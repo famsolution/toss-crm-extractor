@@ -680,7 +680,8 @@
     const slot = cell.__bdSlot;
     if (b.byGen && cell.__bdReserve) { if (!Array.prototype.some.call(cell.querySelectorAll('[' + BD + ']'), e => e !== el && e.getAttribute(BD) !== 'auto')) slot.a += cell.__bdReserve; cell.__bdReserve = 0; }   // 유지·경고 뱃지 자리 비워 둠
     let left;
-    if (auto) { (cell.__autoBd || (cell.__autoBd = [])).push({ el, h, fs: parseFloat(el.style.fontSize) || 12 }); autoCells.add(cell); return; }   // 자동 뱃지는 칸별로 모아서 한 줄에 맞춤
+    if (auto && b.aid) el.setAttribute('data-tce-aid', b.aid);
+    if (auto) { (cell.__autoBd || (cell.__autoBd = [])).push({ el, h, fs: parseFloat(el.style.fontSize) || 12, pos: b.aid && (data.autoPos || {})[b.aid] }); autoCells.add(cell); return; }   // 자동 뱃지는 칸별로 모아서 한 줄에 맞춤
     if (st.txt && b.pos !== 'r' && w > W - slot.a - 2) {   // 금액 글자가 칸에 안 들어가면 줄여서 맞춤, 그래도 안 되면 글자 아래 줄로
       const room = W - slot.a - 2, fs0 = parseFloat(el.style.fontSize) || 14, fs = fs0 * room / w;
       if (fs >= 10.5) el.style.fontSize = fs.toFixed(1) + 'px';
@@ -692,13 +693,18 @@
     }
     const w2 = el.offsetWidth;
     if (b.pos === 'r') { left = slot.r - w2; slot.r = left - 4; }
+    else if (b.pos === 'l') { slot.l = slot.l || 4; left = slot.l; slot.l = left + w2 + 4; }
+    else if (b.pos === 'c') { slot.c = slot.c || 0; left = (W - w2) / 2 + slot.c; slot.c += w2 + 4; }
     else { left = slot.a; slot.a = left + w2 + 4; }
     el.style.left = Math.round(Math.max(2, Math.min(W - w2 - 2, left))) + 'px';
   }
   // 자동 뱃지 한 줄 맞춤 — 글자(+'경고') 뒤 남은 자리에 모두 들어가게 크기를 함께 줄인다 (아래로 내려가지 않음)
   const autoCells = new Set();
   function layoutAuto(cell) {
-    const list = cell.__autoBd || []; cell.__autoBd = null; if (!list.length) return;
+    let list = cell.__autoBd || []; cell.__autoBd = null; if (!list.length) return;
+    // 끌어서 자리를 정해 둔 자동 뱃지는 칸 3등분 자리(왼쪽·가운데·오른쪽)에
+    list.filter(x => x.pos).forEach(x => { x.el.style.left = Math.round(Math.max(2, thirdLeft(cell, x.pos, x.el.offsetWidth))) + 'px'; });
+    list = list.filter(x => !x.pos); if (!list.length) return;
     const W = cell.clientWidth, H = cell.clientHeight; let start = cell.__bdSlot ? cell.__bdSlot.a : badgeTextEnd(cell) + 6;
     if (cell.__bdReserve) { if (!cell.querySelector('[' + BD + ']:not([' + BD + '="auto"])')) start += cell.__bdReserve; cell.__bdReserve = 0; }   // 유지·경고 뱃지 자리
     const room = Math.max(20, W - 3 - start);
@@ -737,7 +743,13 @@
     textNodes(cell).forEach(n => { const r = document.createRange(); r.selectNodeContents(n); Array.prototype.forEach.call(r.getClientRects(), q => { if (q.width > 0) end = Math.max(end, (q.right - box.left) * k - cell.clientLeft); }); });
     return end || 6;
   }
-  // 놓은 자리가 글자 뒤와 칸 오른쪽 끝 중 어디에 가까운지
+  // 🧲 칸을 세로로 3등분 — 왼쪽('l')·가운데('c')·오른쪽('r') 중 놓은 쪽에 붙음
+  function cellThird(cell, clientX) {
+    const r = cell.getBoundingClientRect(); const f = (clientX - r.left) / (r.width || 1);
+    return f < 1 / 3 ? 'l' : f < 2 / 3 ? 'c' : 'r';
+  }
+  function thirdLeft(cell, pos, w) { const W = cell.clientWidth; return pos === 'l' ? 4 : pos === 'c' ? (W - w) / 2 : W - 4 - w; }
+  // 놓은 자리가 글자 뒤와 칸 오른쪽 끝 중 어디에 가까운지 (예전 방식)
   function badgeSide(cell, clientX) {
     const box = cell.getBoundingClientRect(); const k = box.width ? cell.offsetWidth / box.width : 1;
     const x = (clientX - box.left) * k, a = badgeTextEnd(cell), r = cell.clientWidth;
@@ -872,7 +884,7 @@
                     const t = String(rule.text || '').replace(/\{100-나이\}/g, left100 != null ? String(left100) : '?')
                       .replace(/\{납입년\}/g, vals.payYears != null ? String(vals.payYears) : '?')
                       .replace(/\{100세총액\}/g, tot100 != null ? wonKo(tot100) : '?');
-                    badgeQ.push([c, { c: rule.color || 'warn', t, pos: 'a', big: !!rule.big }, 'auto']);
+                    badgeQ.push([c, { c: rule.color || 'warn', t, pos: 'a', big: !!rule.big, aid: key ? key + '|' + rowLabel + '|' + rule.id : '' }, 'auto']);
                   } else {
                     const info = warnCells.get(c) || { res: [] };
                     info.res.push(wUnderline(rule, f)); if (chk) info.chk = true; warnCells.set(c, info);
@@ -933,7 +945,7 @@
                   data.badges.push({ sec: pt.sec, row: cmRow.p.label, col: gkey, pos: 'a', c: 'rec', t: `🩺 ${g}`, byGen: 1, xl: true });
                   addedAuto = true;
                 }
-              } else if (!consult) badgeQ.push([cc, { c: 'rec', t: `🩺 ${g}`, pos: 'a', xl: true }, 'auto']);   // 1차 상담 중엔 (미리보기 창에서도) 저장된 뱃지만
+              } else if (!consult) badgeQ.push([cc, { c: 'rec', t: `🩺 ${g}`, pos: 'a', xl: true, aid: gkey ? gkey + '|' + cmRow.p.label + '|gen' : '' }, 'auto']);   // 1차 상담 중엔 (미리보기 창에서도) 저장된 뱃지만
               const rc = silsonRenew(g, ctext(dtR.p.prod[j])), co = coRow.p.prod[j];
               if (rc && rc.y && co) {
                 const rt = `${String(rc.y).slice(2)}년 재계약`, key = keys[j];
@@ -943,7 +955,7 @@
                     data.badges.push({ sec: pt.sec, row: coRow.p.label, col: key, pos: 'a', c: rc.soon ? 't-red' : 't-black', t: rt, byRenew: 1 });
                     addedAuto = true;
                   }
-                } else if (!consult) badgeQ.push([co, { c: rc.soon ? 't-red' : 't-black', t: rt, pos: 'a' }, 'auto']);   // 상자 없이 글자만 (예: 35년 재계약)
+                } else if (!consult) badgeQ.push([co, { c: rc.soon ? 't-red' : 't-black', t: rt, pos: 'a', aid: key ? key + '|' + coRow.p.label + '|renew' : '' }, 'auto']);   // 상자 없이 글자만 (예: 35년 재계약)
               }
             });
           }
@@ -2279,7 +2291,7 @@
   async function addBadge(cell, loc, clientX) {
     snapshot();
     const t = customBadge.trim();
-    data.badges.push({ sec: loc.sec, row: loc.row, col: loc.col, pos: badgeSide(cell, clientX), c: curBadge, t: t || badgeStyle(curBadge).t });
+    data.badges.push({ sec: loc.sec, row: loc.row, col: loc.col, pos: cellThird(cell, clientX), c: curBadge, t: t || badgeStyle(curBadge).t });
     await saveCustomer(); applyAll(); renderBar();
   }
   // 뱃지 끌어 옮기기 — 놓은 칸에 🧲 붙음(줄 높이에 맞춤). 표 밖에 놓거나 그냥 한 번 누르면 지움.
@@ -2293,7 +2305,14 @@
       const cell = ev.target && ev.target.closest && ev.target.closest('td,th');
       if (!cell || !cell.closest('table')) return;
       el = eraseHit(cell, ev.clientX, ev.clientY, { pad: 0, noHl: true });
-      if (!el) return;
+      if (!el) {   // TA 자동 뱃지 — 제 칸 안에서 3등분 자리로만 옮김
+        const a = Array.prototype.find.call(cell.querySelectorAll('[' + BD + '="auto"][data-tce-aid]'), e => { const q = e.getBoundingClientRect(); return ev.clientX >= q.left && ev.clientX <= q.right && ev.clientY >= q.top && ev.clientY <= q.bottom; });
+        if (!a) return;
+        ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation();
+        const r = a.getBoundingClientRect();
+        bdDrag = { kind: 'a', aid: a.getAttribute('data-tce-aid'), el: a, cell0: cell, sx: ev.clientX, sy: ev.clientY, ox: ev.clientX - r.left, oy: ev.clientY - r.top, moved: false, ghost: null };
+        return;
+      }
     }
     ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation();
     const r = el.getBoundingClientRect(), cell0 = el.closest('td,th');
@@ -2309,7 +2328,7 @@
       const r = d.el.getBoundingClientRect();
       d.ghost = d.el.cloneNode(true); d.ghost.removeAttribute(BD); d.ghost.removeAttribute('data-tce-strike'); d.ghost.removeAttribute('data-tce-circle');
       d.ghost.setAttribute('data-tce-ui', '1'); d.ghost.setAttribute('data-tce-ghost', '');
-      d.ghost.style.cssText = d.el.style.cssText + `;position:fixed;transform:none;top:0;left:0;width:${r.width}px;height:${r.height}px;pointer-events:none;z-index:2147483646;opacity:.85;` + (d.kind === 'b' ? 'box-shadow:0 8px 20px rgba(17,24,39,.25);' : '');
+      d.ghost.style.cssText = d.el.style.cssText + `;position:fixed;transform:none;top:0;left:0;width:${r.width}px;height:${r.height}px;pointer-events:none;z-index:2147483646;opacity:.85;` + (d.kind === 'b' || d.kind === 'a' ? 'box-shadow:0 8px 20px rgba(17,24,39,.25);' : '');
       document.documentElement.appendChild(d.ghost);
       d.el.classList.add('tce-drag');
     }
@@ -2318,15 +2337,17 @@
     const under = document.elementFromPoint(ev.clientX, ev.clientY);
     const cell = under && under.closest && under.closest('td,th');
     let gx = x;
-    if (d.kind !== 'b') {   // 사선·원은 손 따라, 놓을 칸 안에서는 세로 가운데
+    if (d.kind === 's' || d.kind === 'c') {   // 사선·원은 손 따라, 놓을 칸 안에서는 세로 가운데
       if (cell && cell.closest('table')) { const cr = cell.getBoundingClientRect(); y = cr.top + cr.height / 2 - d.ghost.offsetHeight / 2; d.ghost.style.opacity = '.9'; } else d.ghost.style.opacity = '.4';
       d.ghost.style.left = x + 'px'; d.ghost.style.top = y + 'px'; return;
     }
-    if (cell && cell.closest('table') && !cell.contains(d.el)) {
-      const cr = cell.getBoundingClientRect(); y = cr.top + cr.height / 2 - d.ghost.offsetHeight / 2; d.ghost.style.opacity = '1';
-      gx = badgeSide(cell, ev.clientX) === 'r' ? cr.right - 4 - d.ghost.offsetWidth : cr.left + badgeTextEnd(cell) + 6;
-    } else if (cell && cell.closest('table')) { const cr = cell.getBoundingClientRect(); y = cr.top + cr.height / 2 - d.ghost.offsetHeight / 2; d.ghost.style.opacity = '1'; }
-    else d.ghost.style.opacity = '.5';
+    const tc = d.kind === 'a' ? d.cell0 : (cell && cell.closest('table') ? cell : null);   // 자동 뱃지는 제 칸 안에서만
+    if (tc) {
+      const cr = tc.getBoundingClientRect(), k = cr.width ? tc.offsetWidth / cr.width : 1;
+      const cx = Math.max(cr.left + 1, Math.min(cr.right - 1, ev.clientX));
+      y = cr.top + cr.height / 2 - d.ghost.offsetHeight / 2; d.ghost.style.opacity = '1';
+      gx = cr.left + (thirdLeft(tc, cellThird(tc, cx), d.ghost.offsetWidth * k) + tc.clientLeft) / k;
+    } else d.ghost.style.opacity = '.5';
     d.ghost.style.left = gx + 'px'; d.ghost.style.top = y + 'px';
   }, true);
   document.addEventListener('pointerup', async ev => {
@@ -2335,11 +2356,18 @@
     ev.preventDefault(); ev.stopPropagation();
     if (d.ghost) d.ghost.remove();
     if (d.el) d.el.classList.remove('tce-drag');
+    if (d.kind === 'a') {   // 자동 뱃지 자리 기억 (모든 고객의 같은 보험·같은 줄 — 이 고객 데이터에 저장)
+      if (!d.moved) return;
+      const cr = d.cell0.getBoundingClientRect();
+      snapshot();
+      data.autoPos = data.autoPos || {}; data.autoPos[d.aid] = cellThird(d.cell0, Math.max(cr.left + 1, Math.min(cr.right - 1, ev.clientX)));
+      await saveCustomer(); applyAll(); toast('🧲 자동 뱃지 자리를 옮겼습니다 (Ctrl+Z 로 되돌리기)'); return;
+    }
     if (!d.moved) {   // 한 번 누르면 선택 (뱃지는 두 번 누르면 수정 창)
       if (d.cell0 && d.loc0) selectObj(d.el, d.cell0, d.loc0);
       return;
     }
-    if (d.kind !== 'b') {   // ⟋ 사선 · ◯ 원 옮기기
+    if (d.kind === 's' || d.kind === 'c') {   // ⟋ 사선 · ◯ 원 옮기기
       const under = document.elementFromPoint(ev.clientX, ev.clientY);
       const cell = under && under.closest && under.closest('td,th');
       const loc = cell && cell.closest('table') ? locate(cell) : null;
@@ -2367,7 +2395,7 @@
       data.badges.splice(d.idx, 1);
       await saveCustomer(); applyAll(); renderBar(); toast(`🏷 표 밖에 놓아서 '${b.t}' 뱃지를 지웠습니다 (Ctrl+Z 로 되돌리기)`); return;
     }
-    Object.assign(b, { sec: loc.sec, row: loc.row, col: loc.col, pos: badgeSide(cell, ev.clientX) });
+    Object.assign(b, { sec: loc.sec, row: loc.row, col: loc.col, pos: cellThird(cell, ev.clientX) });
     await saveCustomer(); applyAll(); renderBar();
   }, true);
 
