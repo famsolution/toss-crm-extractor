@@ -43,6 +43,7 @@
   const editedNodes = new Map();      // cell → [{node, orig}]
   let lastOrderSig = '';
   let curGhost = null, ghostXY = null;
+  const GEN_LIST = ['🩺 1세대 실비', '🩺 2-1세대 실비', '🩺 2-2세대 실비', '🩺 3세대 실비', '🩺 4세대 실비'];
   // 📊 1차 상담 — '1차 상담' 을 누르면 켜지고, TA·경고 상품을 누르거나 표시를 끄면 꺼짐. 그 사이엔 글자·형광펜 도구로 바꿔도 유지
   let consultOn = false;
   const CONSULT_TOOLS = /^(badge|strike|circle|erase)$/;
@@ -660,6 +661,7 @@
       cell.__bdSlot = { a: a0 + 6, r: W - 4 };
     }
     const slot = cell.__bdSlot;
+    if (b.byGen && cell.__bdReserve) { if (!Array.prototype.some.call(cell.querySelectorAll('[' + BD + ']'), e => e !== el && e.getAttribute(BD) !== 'auto')) slot.a += cell.__bdReserve; cell.__bdReserve = 0; }   // 유지·경고 뱃지 자리 비워 둠
     let left;
     if (auto) { (cell.__autoBd || (cell.__autoBd = [])).push({ el, h, fs: parseFloat(el.style.fontSize) || 12 }); autoCells.add(cell); return; }   // 자동 뱃지는 칸별로 모아서 한 줄에 맞춤
     if (st.txt && b.pos !== 'r' && w > W - slot.a - 2) {   // 금액 글자가 칸에 안 들어가면 줄여서 맞춤, 그래도 안 되면 글자 아래 줄로
@@ -906,7 +908,13 @@
               const g = silsonGen(ctext(dtR.p.prod[j])); if (!g) return;
               const cc = cmRow.p.prod[j]; if (!cc) return;
               cc.__bdReserve = 52;
-              badgeQ.push([cc, { c: 'rec', t: `🩺 ${g} 실비`, pos: 'a', big: true }, 'auto']);
+              const gkey = keys[j];
+              if (consult && root === document && gkey) {   // 1차 상담: 고치고 지울 수 있는 뱃지로 (지우면 다시 안 붙음)
+                if (!(data.genOff || {})[gkey] && !data.badges.some(b => b.byGen && b.col === gkey && b.sec === pt.sec)) {
+                  data.badges.push({ sec: pt.sec, row: cmRow.p.label, col: gkey, pos: 'a', c: 'rec', t: `🩺 ${g} 실비`, byGen: 1, big: true });
+                  addedAuto = true;
+                }
+              } else badgeQ.push([cc, { c: 'rec', t: `🩺 ${g} 실비`, pos: 'a', big: true }, 'auto']);
               const rc = silsonRenew(g, ctext(dtR.p.prod[j])), co = coRow.p.prod[j];
               if (rc && rc.y && co) {
                 const rt = `${String(rc.y).slice(2)}년 재계약`, key = keys[j];
@@ -948,7 +956,8 @@
         hit.nodeValue = hit.nodeValue.replace(/\d+(\s*년)/, n + '$1');
       });
       drawAll();
-      badgeQ.forEach(([c, b, bi]) => drawBadge(c, b, bi));
+      // 자동으로 넣은 실비 세대 뱃지는 같은 칸의 유지·경고 뱃지 뒤에
+      badgeQ.map((x, i) => [x, i]).sort((p, q) => ((p[0][1].byGen ? 1 : 0) - (q[0][1].byGen ? 1 : 0)) || p[1] - q[1]).forEach(([[c, b, bi]]) => drawBadge(c, b, bi));
       autoCells.forEach(layoutAuto); autoCells.clear();
       strikeQ.forEach(drawStrike);
       circleQ.forEach(([c, w]) => drawCircle(c, w));
@@ -1770,6 +1779,7 @@
       .hr{height:1px;background:#EEF0F4;margin:0 -2px}
       .bdl{position:absolute;right:calc(100% + 12px);top:0;width:262px;background:rgba(255,255,255,.97);backdrop-filter:blur(14px);border-radius:16px;padding:11px 12px 12px;display:flex;flex-direction:column;gap:9px;
         box-shadow:0 1px 2px rgba(17,24,39,.05),0 16px 40px rgba(17,24,39,.2),inset 0 0 0 1px rgba(17,24,39,.06);animation:pin .16s ease}
+      .gl{font-size:11.5px;font-weight:700;color:#6B7280;margin:2px 0 -3px}
       .bdh{display:flex;align-items:center;justify-content:space-between;font-size:13px;color:#1F2330}
       .bdh .x{border:0;background:transparent;color:#9CA3AF;font-size:13px;width:24px;height:24px;border-radius:8px}
       .bdh .x:hover{background:#F1F2F7;color:#4B5163}
@@ -1867,7 +1877,9 @@
         </div>` : ''}
         ${enabled && mode === 'badge' && !bdlHide ? `<div class="bdl">
           <div class="bdh"><b>🏷 뱃지</b><button class="x" data-a="bdl-x" title="닫기">✕</button></div>
-          <div class="r bds">${['s-keep', 's-warn', 's-check', 's-care', 'rec', 'note', 'end'].map(k => BADGES.find(b => b.k === k)).map(b => `<button class="bdg ${curBadge === b.k ? 'sel' : ''}" data-a="bd-${b.k}" style="background:${b.bg};color:${b.fg};box-shadow:inset 0 0 0 1px ${b.bd}">${b.t}</button>`).join('')}</div>
+          <div class="r bds">${['s-keep', 's-warn', 's-check', 's-care', 'rec', 'note', 'end'].map(k => BADGES.find(b => b.k === k)).map(b => `<button class="bdg ${curBadge === b.k && !GEN_LIST.includes(customBadge) ? 'sel' : ''}" data-a="bd-${b.k}" style="background:${b.bg};color:${b.fg};box-shadow:inset 0 0 0 1px ${b.bd}">${b.t}</button>`).join('')}</div>
+          <div class="gl">🩺 실비 세대</div>
+          <div class="r bds">${GEN_LIST.map((g, i) => { const b = badgeStyle('rec'); return `<button class="bdg ${customBadge === g ? 'sel' : ''}" data-a="bg-${i}" style="background:${b.bg};color:${b.fg};box-shadow:inset 0 0 0 1px ${b.bd}">${g.replace('🩺 ', '').replace(' 실비', '')}</button>`; }).join('')}</div>
           <input class="bt" maxlength="12" placeholder="직접 쓰기 (비우면 '${badgeStyle(curBadge).t}')" value="${customBadge.replace(/"/g, '&quot;')}">
           <div class="tip">칸 누르면 붙이기 · 끌면 옮기기<br>뱃지 누르면 선택 → <b>Del</b> 삭제 · 두 번 누르면 수정</div>
         </div>` : ''}
@@ -1944,7 +1956,8 @@
     else if (a === 'mode-strike') { mode = 'strike'; closeEditor(); applyAll(); }
     else if (a === 'mode-circle') { mode = 'circle'; closeEditor(); applyAll(); }
     else if (a === 'mode-erase') { mode = 'erase'; closeEditor(); applyAll(); }
-    else if (a.startsWith('bd-')) curBadge = a.slice(3);
+    else if (a.startsWith('bd-')) { curBadge = a.slice(3); if (GEN_LIST.includes(customBadge)) customBadge = ''; }
+    else if (a.startsWith('bg-')) { curBadge = 'rec'; customBadge = GEN_LIST[+a.slice(3)] || ''; }   // 🩺 N세대 실비 (TA 때와 같은 파란 뱃지)
     else if (a === 'mode-off') { mode = ''; closeEditor(); applyAll(); }
     else if (a.startsWith('c-')) curColor = a.slice(2);
     else if (a === 's-one') scope = 'one';
@@ -2069,6 +2082,7 @@
   function addOff(b) {
     if (b && b.byAdd) { data.addOff = data.addOff || {}; data.addOff[b.col] = 1; }
     if (b && b.byRenew) { data.renewOff = data.renewOff || {}; data.renewOff[b.col] = 1; }
+    if (b && b.byGen) { data.genOff = data.genOff || {}; data.genOff[b.col] = 1; }
   }
   async function deleteObj(key, loc) {
     const same = v => v.sec === loc.sec && v.row === loc.row && v.col === loc.col;
