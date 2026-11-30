@@ -43,6 +43,10 @@
   const editedNodes = new Map();      // cell → [{node, orig}]
   let lastOrderSig = '';
   let curGhost = null, ghostXY = null;
+  // 📊 1차 상담 — '1차 상담' 을 누르면 켜지고, TA·경고 상품을 누르거나 표시를 끄면 꺼짐. 그 사이엔 글자·형광펜 도구로 바꿔도 유지
+  let consultOn = false;
+  const CONSULT_TOOLS = /^(badge|strike|circle|erase)$/;
+  const inConsult = () => !!(enabled && (consultOn || CONSULT_TOOLS.test(mode)));
   let ppMode = 'ask';   // 🎨 페인트프로로 보낼 때 표시: ask(물어보기) · with(포함) · plain(순서만) — content/paint-pro.js 와 같은 anno_pp_mode
   try { chrome.storage.local.get(['anno_pp_mode'], v => setTimeout(() => { if (v && /^(ask|with|plain)$/.test(v.anno_pp_mode || '')) { ppMode = v.anno_pp_mode; try { renderBar(); } catch (e) {} } }, 0)); chrome.storage.onChanged.addListener((ch, ar) => { if (ar === 'local' && ch.anno_pp_mode) { ppMode = ch.anno_pp_mode.newValue || 'ask'; try { renderBar(); } catch (e) {} } }); } catch (e) {}   // 🏷 커서를 따라다니는 반투명 뱃지
   let bdlHide = false;   // 🏷 뱃지 고르기 창을 ✕ 로 닫았는지 (뱃지 도구를 다시 고르면 다시 뜸)
@@ -770,11 +774,11 @@
     if (applying) return;
     applying = true;
     try {
-      try { document.documentElement.toggleAttribute('data-tce-consult', !!(enabled && /^(badge|strike|circle|erase)$/.test(mode))); } catch (e) {}   // 1차 상담 중 표시
+      try { document.documentElement.toggleAttribute('data-tce-consult', inConsult()); } catch (e) {}   // 1차 상담 중 표시
       unWarnAll(); unBadgeAll(); unpaintAll(); restoreEdits(); unhideAll(); hiddenN = 0;
       if (!enabled || !cid) return;
       const badgeQ = [], strikeQ = [], circleQ = [], yrsQ = [], boxQ = [];
-      const consult = !!(enabled && /^(badge|strike|circle|erase)$/.test(mode));   // 1차 상담 중
+      const consult = inConsult();   // 1차 상담 중
       let addedAuto = false;
       if (warnOn) { try { scanCI(); } catch (e) {} }
       roots().forEach(root => {
@@ -934,7 +938,7 @@
     if (e.target.closest && e.target.closest(passSel) && cell.contains(e.target.closest(passSel))) return true;
     const tr = cell.closest('tr'), first = tr && tr.firstElementChild;
     const rowName = first ? (first.textContent || '').trim() : '';
-    if (/^매니저\s*(의견|코멘트)/.test(rowName) && !/^(badge|strike|circle|erase)$/.test(mode)) return true;   // 1차 상담 도구는 매니저 의견 칸에도 붙임
+    if (/^매니저\s*(의견|코멘트)/.test(rowName) && !CONSULT_TOOLS.test(mode) && !(mode === 'edit' && inConsult())) return true;   // 1차 상담 중엔 매니저 의견·코멘트 칸에도 뱃지·글자   // 1차 상담 도구는 매니저 의견 칸에도 붙임
     if (mode === 'edit') { const loc = locate(cell); if (!loc || !loc.row || loc.isLabel) return true; }
     return false;
   }
@@ -1507,7 +1511,7 @@
     const wk = hs.map((h, i) => !warnKeys.has(ord[i]) ? '' : ('⚠ 경고' + (tagKeys.has(ord[i]) ? ' · ' + [...tagKeys.get(ord[i])].join(' · ') : '')));
     // 숨긴 보험(빼기·만 보기)은 번호에서 빼고, 보이는 보험만 1,2,3… 차례로 번호를 매긴다
     const visIdx = []; const ordOf = hs.map((h, i) => { if (!shownCell(h)) return -1; visIdx.push(i); return visIdx.length - 1; });
-    const consult = /^(badge|strike|circle|erase)$/.test(mode);
+    const consult = inConsult();
     const sig = hs.length + '#' + numEdit + '#' + (numBusy ? 1 : 0) + '#' + wk.join('|') + '#' + ordOf.join(',') + '#' + consult;
     if (numRoot.__sig === sig) { placeNums(); return; }
     numRoot.__sig = sig;
@@ -1818,7 +1822,7 @@
           <div class="tip">칸 누르면 붙이기 · 끌면 옮기기<br>뱃지 누르면 선택 → <b>Del</b> 삭제 · 두 번 누르면 수정</div>
         </div>` : ''}
         <div class="top"><button class="pwr ${enabled ? 'on' : ''}" data-a="power" title="${enabled ? '표시 도구 끄기 — 경고·뱃지·형광펜 등을 모두 숨기고 원래 CRM 화면으로' : '표시 도구 켜기'}"><span class="kn"></span><b>${enabled ? 'ON' : 'OFF'}</b></button>${enabled && !taOpen ? '<button class="ta" data-a="ta" title="눌러서 경고 상품 보기">TA</button>' : ''}${enabled && taOpen ? `<button class="wb" data-a="warnleft" ${warnShownN ? '' : 'disabled'} title="화면에 보이는 경고 상품 ${warnShownN}개 — 누르면 표 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 (Ctrl+Z 로 되돌리기)">⚠ 경고 상품 <b>${warnShownN}개</b></button>` : ''}
-        ${enabled ? `<button class="an ${/^(badge|strike|circle|erase)$/.test(mode) ? 'sel' : ''}" data-a="analysis" title="1차 상담 도구 — 유지·경고·확인·주의 뱃지, 보험료 사선">📊 1차 상담</button>` : ''}${enabled ? '<button class="ws" data-a="wsettings" title="경고 조건 설정 (추가·수정·삭제)">⚙</button>' : ''}${enabled ? `<button class="fab ${mode ? 'on' : ''}" data-a="toggle"><i>${fabIcon}</i>${fabLabel}</button>` : '<span class="offl">표시 도구 꺼짐</span>'}</div>
+        ${enabled ? `<button class="an ${inConsult() ? 'sel' : ''}" data-a="analysis" title="1차 상담 도구 — 유지·경고·확인·주의 뱃지, 보험료 사선">📊 1차 상담</button>` : ''}${enabled ? '<button class="ws" data-a="wsettings" title="경고 조건 설정 (추가·수정·삭제)">⚙</button>' : ''}${enabled ? `<button class="fab ${mode ? 'on' : ''}" data-a="toggle"><i>${fabIcon}</i>${fabLabel}</button>` : '<span class="offl">표시 도구 꺼짐</span>'}</div>
         ${barOpen ? `<div class="p">
           ${enabled ? `
           ${mode === 'hl' ? `
@@ -1861,17 +1865,17 @@
   async function onBar(e) {
     const a = e.currentTarget.dataset.a;
     if (a === 'toggle') { barOpen = !barOpen; renderBar(); return; }
-    if (a === 'power') { const on = !enabled; if (!on) { mode = ''; barOpen = false; taOpen = false; clearSel(); closeEditor(); } await setEnabled(on); return; }
+    if (a === 'power') { const on = !enabled; if (!on) { mode = ''; consultOn = false; barOpen = false; taOpen = false; clearSel(); closeEditor(); } await setEnabled(on); return; }
     if (a === 'more') { moreOpen = !moreOpen; renderBar(); return; }
     if (a === 'bdl-x') { bdlHide = true; renderBar(); return; }
     if (a.startsWith('pp-')) { ppMode = a.slice(3); try { chrome.storage.local.set({ anno_pp_mode: ppMode }); } catch (x) {} renderBar(); toast('🎨 페인트프로로 보낼 때: ' + ({ ask: '매번 물어보기', with: '표시 포함', plain: '순서만 (표시 빼기)' })[ppMode]); return; }
     // TA(경고 상품) 화면으로 — 1차 상담 중이었으면 빠져나와 1차 상담 표시는 숨기고 TA 정보만
-    const leaveConsult = () => { if (!/^(badge|strike|circle|erase)$/.test(mode)) return false; mode = ''; clearSel(); closeEditor(); applyAll(); return true; };
+    const leaveConsult = () => { if (!inConsult()) return false; consultOn = false; if (CONSULT_TOOLS.test(mode)) mode = ''; clearSel(); closeEditor(); applyAll(); return true; };
     if (a === 'ta') { taOpen = true; if (leaveConsult()) toast('⚠ TA 화면 — 1차 상담 표시는 숨겼습니다 (📊 1차 상담을 누르면 다시 보임)'); renderBar(); return; }
     if (a === 'warnleft') { if (leaveConsult()) renderBar(); warnLeft(); return; }
     if (a === 'warnside') { warnSide = warnSide === 'R' ? 'L' : 'R'; try { chrome.storage.local.set({ anno_warn_side: warnSide }); } catch (x) {} renderBar(); toast(`⚠ 경고 보험을 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 — '⚠ 경고 상품'을 누르세요`); return; }
     if (a === 'wsettings') { openWarnSettings(); return; }
-    if (a === 'analysis') { mode = 'badge'; bdlHide = false; closeEditor(); barOpen = true; applyAll(); renderBar(); toast('📊 1차 상담 — 경고 상품을 오른쪽으로 모읍니다 · 뱃지(유지·경고·확인·주의)를 고르고 칸을 누르세요'); setTimeout(() => warnLeft('R'), 300); return; }
+    if (a === 'analysis') { consultOn = true; mode = 'badge'; bdlHide = false; closeEditor(); barOpen = true; applyAll(); renderBar(); toast('📊 1차 상담 — 경고 상품을 오른쪽으로 모읍니다 · 뱃지(유지·경고·확인·주의)를 고르고 칸을 누르세요'); setTimeout(() => warnLeft('R'), 300); return; }
     if (a === 'warn') { warnOn = !warnOn; try { chrome.storage.local.set({ anno_warn: warnOn }); } catch (x) {} applyAll(); renderBar(); return; }
     if (a === 'diffleft') { diffLeft = !diffLeft; try { chrome.storage.local.set({ anno_diff_left: diffLeft }); } catch (x) {} renderBar(); if (diffLeft) { autoFixes = 0; replayOrder(); } return; }
     if (a === 'dv-all' || a === 'dv-hide' || a === 'dv-only') {
