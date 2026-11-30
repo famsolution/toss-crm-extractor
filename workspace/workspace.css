@@ -98,3 +98,6 @@ body.ws-body { display: block; font-size: 15px; background: #fff; }
 .ws-cname { cursor: pointer; text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 2px; font-weight: 700; }
 .ws-cname:hover { text-decoration-style: solid; color: #2563EB; }
 .ws-chip.bday { cursor: pointer; }
+.ws-syncst { margin-left: auto; cursor: pointer; color: #0F7B6C; font-weight: 600; }
+.ws-syncst.off { color: #9CA3AF; }
+.ws-syncst.err { color: #DC2626; }

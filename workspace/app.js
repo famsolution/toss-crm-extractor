@@ -103,7 +103,8 @@ function wsRenderCal() {
     html += `<div class="${cls}" data-day="${key}"><div class="ws-dnum">${d.getDate()}</div>${chips}</div>`;
   }
   document.getElementById('calGrid').innerHTML = html;
-  document.getElementById('calLegend').innerHTML = WS_TYPES.map(t => `<span><i style="background:${t.c}"></i>${t.k}</span>`).join('') + '<span>👤 고객 N차 상담(등록일)</span><span>📞 다음 상담 예약</span><span>🎂 고객 생일</span>';
+  document.getElementById('calLegend').innerHTML = WS_TYPES.map(t => `<span><i style="background:${t.c}"></i>${t.k}</span>`).join('') + '<span>👤 고객 N차 상담(등록일)</span><span>📞 다음 상담 예약</span><span>🎂 고객 생일</span>'+ '<span id="calSyncSt" class="ws-syncst" title="눌러서 캘린더 동기화 설정 열기"></span>';
+  wsRenderSyncSt();
 }
 // 👤 일정에 붙은 고객 — 고객 id 가 없으면 이름으로 찾음
 function _wsCustOf(e) { if (!e) return ''; if (e.customerId) return e.customerId; const c = _wsFindCust(e.customerName); return c && c.id || ''; }
@@ -114,6 +115,17 @@ function _wsLinkIn(text, name, id) {
   const i = id && name ? text.indexOf(name) : -1;
   if (i < 0) return _wsEsc(text);
   return _wsEsc(text.slice(0, i)) + _wsNameLink(name, id) + _wsEsc(text.slice(i + name.length));
+}
+// 🔄 달력 아래에 동기화 상태 — 꺼져 있거나 실패하면 바로 보이게
+async function wsRenderSyncSt() {
+  const el = document.getElementById('calSyncSt'); if (!el || typeof csOptions !== 'function') return;
+  const o = await csOptions(), st = await csState();
+  const parts = [];
+  if (!o.web && !o.naver) { el.textContent = '🔄 웹·네이버 동기화 꺼짐 (설정에서 켜기)'; el.className = 'ws-syncst off'; return; }
+  if (o.web) parts.push(st.webErr ? '🌐 ⚠ ' + st.webErr : '🌐 ' + (st.webAt ? '✓' : '대기'));
+  if (o.naver) parts.push(st.naverErr ? '🟢 ⚠ ' + st.naverErr : '🟢 ' + (st.naverAt ? '✓' : '대기'));
+  el.textContent = '🔄 ' + parts.join(' · ');
+  el.className = 'ws-syncst' + ((o.web && st.webErr) || (o.naver && st.naverErr) ? ' err' : '');
 }
 function _wsMatch(e, q) { return [e.title, e.customerName, e.memo, e.type].join(' ').toLowerCase().includes(q.toLowerCase()); }
 
@@ -350,6 +362,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     csRender();
   };
   document.addEventListener('calsync-state', csRender);
+  document.addEventListener('calsync-state', wsRenderSyncSt);
+  document.getElementById('calLegend').addEventListener('click', e => { if (e.target.closest('#calSyncSt')) wsShowView('set'); });
   document.addEventListener('calsync-pulled', () => wsLoad());
   csRender();
   document.getElementById('setGcGuide').onclick = () => gcOpenGuide();

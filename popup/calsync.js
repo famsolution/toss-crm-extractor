@@ -62,7 +62,9 @@ async function _fsFetch(url, opt) {
   return r.status === 204 ? null : r.json();
 }
 async function _csOwners() {
-  const ids = typeof _gcUserIds === 'function' ? await _gcUserIds() : [];
+  const ids = typeof _gcUserIds === 'function' ? (await _gcUserIds()).slice() : [];
+  // 웹 워크스페이스와 같은 규칙 — 아이디만 있으면 @naver.com 붙인 이름도 같은 사람 (웹 일정은 보통 이메일로 저장돼 있음)
+  ids.slice().forEach(v => { if (v && !v.includes('@')) { const m = v + '@naver.com'; if (!ids.includes(m)) ids.push(m); } });
   if (!ids.length) throw new Error('웹 워크스페이스 계정을 모릅니다 — 확장에 로그인했는지 확인하세요');
   // 웹 계정 문서(users/{id})가 있는 이름으로 저장 — 웹이 같은 계정으로 읽음
   let owner = ids[0];
@@ -297,7 +299,16 @@ async function csSync(opt) {
   if (typeof vaultIsUnlocked !== 'function' || !vaultIsUnlocked()) return null;
   _csBusy = true;
   const report = [];
-  try {
+  try { return await _csSyncRun(opt, o, report); }
+  catch (e) {   // 어디서 멈췄는지 화면(설정 → 캘린더 동기화)에 보이도록
+    const m = String((e && e.message) || e);
+    await _csSetState(Object.assign({}, o.web ? { webErr: m } : {}, o.naver ? { naverErr: m } : {}));
+    if (opt.interactive && typeof showToast === 'function') showToast('🔄 동기화 실패: ' + m);
+    return ['실패: ' + m];
+  } finally { _csBusy = false; }
+}
+async function _csSyncRun(opt, o, report) {
+  {
     const events = await vaultGet('events');
     const map = (await _csGet([CS_KEYS.map]))[CS_KEYS.map] || {};
     const tomb = (((await _csGet(['vault_tomb']))['vault_tomb']) || {}).events || {};
@@ -338,7 +349,7 @@ async function csSync(opt) {
     if (changed) { await vaultPut('events', events); try { document.dispatchEvent(new Event('calsync-pulled')); } catch (e) {} }
     if (opt.interactive && typeof showToast === 'function') showToast('🔄 ' + report.join(' · '));
     return report;
-  } finally { _csBusy = false; }
+  }
 }
 
 // 자동: 일정을 저장하면 3초 뒤 · 화면이 열려 있는 동안 3분마다 · 금고를 열 때
