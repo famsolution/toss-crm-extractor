@@ -53,6 +53,10 @@ zip 을 만들기 전에 이걸 실행하므로, 실패하면 배포가 멈춥�
   - 📁 폴더 동기화(`popup/syncfolder.js`, 사용자 요청 2026-11-30): 사용자가 고른 원드라이브/구글드라이브 폴더의
     `상담도우미_금고.json` 에 금고(비번·고객)와 함께 보장분석 화면 표시(`anno_c_*`)도 PIN 암호화 상태로 넣는다.
     평문으로 파일에 쓰지 말 것.
+  - 🔑🌐 비번 동기화(`popup/credsync.js`, 사용자 요청 2026-11-30): 사용자가 켠 경우에만 금고 `creds` 를 웹 워크스페이스
+    Firestore `credentials` 와 양방향으로 맞춘다. ID·비밀번호·생년월일·년월일·비고는 금고 PIN 키로 암호화한 `enc` 로만 올리고
+    (평문 칸은 비움), 웹이 PIN 으로 풀 수 있게 `vault_meta/{계정}` 에 salt·iter·check 만 올린다. PIN·평문 비번을 올리지 말 것.
+    웹 쪽은 `고객관리/claude/public/js/jmin-credlock.js`.
 - 확장 코드에서 `alert`/`confirm`/`prompt` 를 쓰지 마세요. 대신 팝업에서는 `popup/dialog.js` 의
   `showAlert` / `showConfirm` / `showPrompt`, content script 에서는 `content/paint-pro.js` 의
   `pageAlert` / `pageConfirm` 을 씁니다. 전부 Promise 를 돌려주므로 호출 함수가 `async`
