@@ -632,6 +632,7 @@
       + 'html[data-tce-consult] .tce-warn,html[data-tce-consult] .tce-warn-t,html[data-tce-consult] [data-tce-bd="auto"]{opacity:.28!important;animation:none!important}'
       + 'html[data-sdh-capturing] .tce-warn{animation:none!important}'
       + 'html[data-sdh-capturing] [data-tce-ghost]{display:none!important}'
+      + 'html[data-sdh-vector] [data-tce-bd],html[data-sdh-vector] [data-tce-strike]{visibility:hidden!important}'   // ✏️ 편집 가능 표시로 넘길 때 이미지에선 빼기
       + 'html[data-tce-consult] [data-tce-hideph]{visibility:hidden!important}'
       // 1차 상담 중 이미지로 보낼 때는 1차 상담 내용만 — TA(경고 밑줄·꼬리표·자동 뱃지·CI·확인)는 빼고
       + 'html[data-sdh-capturing][data-tce-consult] .tce-warn,html[data-sdh-capturing][data-tce-consult] .tce-warn-t,html[data-sdh-capturing][data-tce-consult] .tce-chk,html[data-sdh-capturing][data-tce-consult] [data-tce-bd="auto"]{display:none!important}'   // 1차 상담: 매니저 의견 '선택해주세요' 숨김

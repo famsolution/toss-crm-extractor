@@ -23,6 +23,7 @@
         try {
           sessionStorage.setItem('toss_analysis_image', payload.dataURL);
           sessionStorage.setItem('toss_analysis_filename', payload.fileName || '보장분석.png');
+          if (payload.vec) sessionStorage.setItem('toss_analysis_vec', JSON.stringify(payload.vec)); else sessionStorage.removeItem('toss_analysis_vec');
         } catch (e) {}
         const trigger = function () { try { window.postMessage({ __paintProLoad: true }, '*'); } catch (e) {} };
         trigger(); setTimeout(trigger, 400); setTimeout(trigger, 1200); setTimeout(trigger, 2500);
@@ -339,6 +340,50 @@
     await _within(new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); }), 400, null);   // 창이 가려져 있으면 그림 갱신이 멈춰서 기다리지 않음
   }
   // CRM 이미지가 '줄어든 상태'로 찍혔는지 — 보고서 폭 대비 이미지 폭이 화면 배율의 정수배(1·2·3배)가 아니면 의심
+  // ✏️ 편집 가능한 표시로 넘기기 — 확장이 넣은 뱃지·사선·원·금액 글자는 이미지에서 빼고 위치·글자·색만 따로 보냄.
+  //   페인트프로가 받아서 고칠 수 있는 텍스트·선·원 객체로 다시 만든다 (CRM 글자 수정은 이미지에 그대로).
+  function _ppCollectMarks() {
+    const dlg = document.querySelector('[role="dialog"]'); if (!dlg) return null;
+    const items = [];
+    dlg.querySelectorAll('[data-tce-bd],[data-tce-strike]').forEach(function (el) {
+      const cs = getComputedStyle(el); if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.5) return;   // 숨겼거나 흐린(1차 상담 중 TA) 것은 빼고
+      const r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return;
+      if (el.hasAttribute('data-tce-bd')) {
+        const plain = /rgba\(0, 0, 0, 0\)|transparent/.test(cs.backgroundColor);
+        items.push({ k: 'text', x: r.left, y: r.top, w: r.width, h: r.height, t: (el.textContent || '').trim(), fg: cs.color,
+          bg: plain ? '' : cs.backgroundColor, bd: plain ? '' : cs.borderTopColor, bdw: plain ? 0 : (parseFloat(cs.borderTopWidth) || 0),
+          rad: parseFloat(cs.borderTopLeftRadius) || 0, fs: parseFloat(cs.fontSize) || 12, pl: parseFloat(cs.paddingLeft) || 0 });
+      } else {
+        const c = el.querySelector('circle'), ln = el.querySelector('line');
+        if (c) items.push({ k: 'circle', x: r.left, y: r.top, w: r.width, h: r.height, col: c.getAttribute('stroke') || '#EF4444', sw: parseFloat(c.getAttribute('stroke-width')) || 3 });
+        else if (ln) items.push({ k: 'line', x1: r.left, y1: r.bottom, x2: r.right, y2: r.top, col: ln.getAttribute('stroke') || '#EF4444', sw: parseFloat(ln.getAttribute('stroke-width')) || 2 });
+      }
+    });
+    if (!items.length) return null;
+    // 이미지로 찍히는 상자가 어느 것인지 모르므로 후보(미리보기 창 안의 큰 상자)의 위치를 함께 기억 → 이미지 크기와 비율이 맞는 것을 고름
+    const dr = dlg.getBoundingClientRect(), cands = [];
+    [dlg].concat(Array.prototype.slice.call(dlg.querySelectorAll('div,section,article,main,table'))).forEach(function (e) {
+      const q = e.getBoundingClientRect(); if (q.width >= dr.width * 0.4 && q.height >= 80) cands.push({ x: q.left, y: q.top, w: q.width, h: q.height });
+    });
+    return { items: items, cands: cands };
+  }
+  function _ppImgSize(url) { return new Promise(function (res) { const i = new Image(); i.onload = function () { res([i.naturalWidth, i.naturalHeight]); }; i.onerror = function () { res(null); }; i.src = url; }); }
+  // 찍힌 이미지 크기와 비율이 가장 잘 맞는 상자를 기준으로 표시 위치를 이미지 픽셀로 바꿈 (못 찾으면 null)
+  function _ppMapMarks(mk, W, H) {
+    let best = null, bestE = 0.012;
+    mk.cands.slice().sort(function (a, b) { return a.w * a.h - b.w * b.h; }).forEach(function (c) {   // 비율이 같으면 더 작은(안쪽) 상자 우선
+      const s = W / c.w, e = Math.abs(H - c.h * s) / H;
+      const inside = mk.items.every(function (it) { const x = it.k === 'line' ? Math.min(it.x1, it.x2) : it.x, y = it.k === 'line' ? Math.min(it.y1, it.y2) : it.y; return x >= c.x - 2 && y >= c.y - 2 && x <= c.x + c.w + 2 && y <= c.y + c.h + 2; });
+      if (inside && e < bestE - 0.001) { bestE = e; best = { c: c, s: s }; }
+    });
+    if (!best) return null;
+    const c = best.c, s = best.s, X = function (v) { return Math.round((v - c.x) * s * 10) / 10; }, Y = function (v) { return Math.round((v - c.y) * s * 10) / 10; };
+    return { W: W, H: H, scale: s, items: mk.items.map(function (it) {
+      if (it.k === 'line') return { k: 'line', x1: X(it.x1), y1: Y(it.y1), x2: X(it.x2), y2: Y(it.y2), col: it.col, sw: it.sw * s };
+      if (it.k === 'circle') return { k: 'circle', x: X(it.x), y: Y(it.y), w: it.w * s, h: it.h * s, col: it.col, sw: it.sw * s };
+      return Object.assign({}, it, { x: X(it.x), y: Y(it.y), w: it.w * s, h: it.h * s, fs: it.fs * s, pl: it.pl * s, bdw: it.bdw * s, rad: it.rad * s });
+    }) };
+  }
   async function _imgLooksScaled(url) {
     try {
       const im = await _within(new Promise(function (res, rej) { const i = new Image(); i.onload = function () { res(i); }; i.onerror = rej; i.src = url; }), 3000, null);
@@ -393,6 +438,7 @@
 
   // 바깥 껍데기: 어떤 단계에서 멈춰도 60초 뒤에는 풀고, 어느 단계였는지 알려 준다
   let _ppRunning = 0;
+  let _ppMarks = null, _ppVectorOn = false;   // ✏️ 편집 가능 표시로 넘길지 (표시 포함일 때)
   // 🖍 표시 도구로 넣은 표시(뱃지·사선·원·형광펜·경고)를 같이 보낼지 — anno_pp_mode: ask · with · plain
   function _ppMarksMode() {
     return new Promise(function (res) {
@@ -436,6 +482,7 @@
       plain = m === 'plain';
     }
     if (plain) { try { document.documentElement.setAttribute('data-sdh-plain', '1'); } catch (e) {} }
+    _ppVectorOn = !plain; _ppMarks = null;
     _ppRunning = Date.now(); _ppSet('시작'); _ppBgSilent = false; _ppLog = []; _ppT0 = Date.now(); _pplog('시작 · 주소 ' + location.pathname.replace(/\d+/g, '#'));
     const old = fab.textContent;
     let finished = false;
@@ -446,7 +493,7 @@
     }, 60000);
     try { document.documentElement.setAttribute('data-sdh-capturing', '1'); } catch (e) {}   // 화면 위 번호표 등 확장 표시 숨김
     try { await _sendToPaintPro(fab, old); }
-    finally { finished = true; clearTimeout(watchdog); _ppRunning = 0; try { document.documentElement.removeAttribute('data-sdh-capturing'); document.documentElement.removeAttribute('data-sdh-plain'); } catch (e) {} }
+    finally { finished = true; clearTimeout(watchdog); _ppRunning = 0; try { document.documentElement.removeAttribute('data-sdh-capturing'); document.documentElement.removeAttribute('data-sdh-plain'); document.documentElement.removeAttribute('data-sdh-vector'); } catch (e) {} }
   }
   // 실패 안내 + [확인] 을 누르면 진단 내용을 클립보드에 복사(사용자 클릭이라 복사 가능)
   async function _ppFail(msg) {
@@ -510,6 +557,9 @@
         _capturedImageURL = null;
         const clickedAt = Date.now();
         _ppStatus('🎨 페인트프로로 보내는 중… (이미지 복사)');
+        // ✏️ 편집 가능 표시: 위치를 재 두고 이미지에서는 뺌 (못 맞추면 아래에서 표시를 넣은 채 다시 찍음)
+        _ppMarks = _ppVectorOn ? _ppCollectMarks() : null;
+        try { document.documentElement.toggleAttribute('data-sdh-vector', !!_ppMarks); } catch (e) {}
         btn.click();
 
         // 3) 가로챈 이미지를 우선 대기(최대 ~3.5초). 실패 시 클립보드 읽기로 폴백.
@@ -551,8 +601,22 @@
         _ppFail('이미지를 읽지 못했습니다 (「' + _ppStep + '」 단계).\n\n' + _ppHint());
         return;
       }
+      // ✏️ 찍힌 이미지에 표시 위치 맞추기 — 못 맞추면 표시를 이미지에 넣은 채로 한 번 더 찍음
+      let vec = null;
+      if (_ppMarks && document.documentElement.hasAttribute('data-sdh-vector')) {
+        const sz = await _ppImgSize(dataURL);
+        vec = sz ? _ppMapMarks(_ppMarks, sz[0], sz[1]) : null;
+        _pplog('편집 표시 ' + _ppMarks.items.length + '개 · ' + (vec ? '위치 맞춤 (배율 ' + vec.scale.toFixed(2) + ')' : '위치 못 맞춤 → 표시 넣은 이미지로 다시'));
+        if (!vec) {
+          try { document.documentElement.removeAttribute('data-sdh-vector'); } catch (e) {}
+          await sleep(150);
+          let b3 = findCopyBtn();
+          if (b3) { _capturedImageURL = null; const at3 = Date.now(); b3.click(); let u = null; for (let i = 0; i < 25 && !u; i++) { await sleep(180); if (_capturedImageURL && _capturedAt >= at3) u = _capturedImageURL; } if (u) dataURL = u; }
+        }
+      }
+      try { document.documentElement.removeAttribute('data-sdh-vector'); } catch (e) {}
       _ppSet('이미지 넘길 준비');
-      const saveErr = await _within(new Promise(function (r) { chrome.storage.local.set({ [STORAGE_KEY]: { dataURL: dataURL, fileName: '보장분석.png', ts: Date.now() } }, function () { r(chrome.runtime.lastError ? chrome.runtime.lastError.message : ''); }); }), 5000, '저장 응답 없음');
+      const saveErr = await _within(new Promise(function (r) { chrome.storage.local.set({ [STORAGE_KEY]: { dataURL: dataURL, fileName: '보장분석.png', ts: Date.now(), vec: vec } }, function () { r(chrome.runtime.lastError ? chrome.runtime.lastError.message : ''); }); }), 5000, '저장 응답 없음');
       if (saveErr) { _ppStatus('', 1); pageAlert('이미지를 넘기지 못했습니다: ' + saveErr + '\n(이미지 크기 ' + Math.round(dataURL.length / 1048576 * 10) / 10 + 'MB)\n\n' + _ppHint(), '🎨 페인트프로'); return; }
       _ppSet('페인트프로 여는');
       _ppStatus('🎨 페인트프로를 여는 중…');
