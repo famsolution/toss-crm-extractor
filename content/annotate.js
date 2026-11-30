@@ -337,14 +337,14 @@
   // 실손 재가입(재계약) 시점 — 2-2세대·3세대 15년마다, 4세대 5년마다 (1세대·2-1세대는 재가입 없이 갱신만)
   function silsonRenew(g, t) {
     const per = g === '4세대' ? 5 : (g === '2-2세대' || g === '3세대') ? 15 : 0;
-    if (!per) return { t: '재가입 없음 (갱신만)' };
+    if (!per) return null;   // 1세대·2-1세대는 재가입 없음
     const d = String(t).match(/(\d{4})[-.\/](\d{1,2})[-.\/](\d{1,2})/); if (!d) return null;
     const now = new Date(); let y = +d[1];
     let nx = new Date(y, +d[2] - 1, +d[3]);
     while (nx <= now) { y += per; nx = new Date(y, +d[2] - 1, +d[3]); }
     const mo = (nx.getFullYear() - now.getFullYear()) * 12 + nx.getMonth() - now.getMonth();
     const p2 = n => String(n).padStart(2, '0');
-    return { t: `재가입 ${nx.getFullYear()}.${p2(nx.getMonth() + 1)}.${p2(nx.getDate())} (${per}년 주기)`, soon: mo <= 12 };
+    return { y: nx.getFullYear(), t: `재가입 ${nx.getFullYear()}.${p2(nx.getMonth() + 1)}.${p2(nx.getDate())} (${per}년 주기)`, soon: mo <= 12 };
   }
   const WARN_RE = /(\d+)\s*년|갱신형?/g;
   const warnCells = new Map();   // 칸 → 납입기간 줄인가
@@ -851,6 +851,7 @@
           // 🩺 실비(실손) 보험은 '매니저 의견' 칸(없으면 '매니저 코멘트')에 몇 세대 실비인지·재가입 시점 (계약일 기준, 화면·이미지에만)
           //   맨 앞은 유지·경고 뱃지를 붙일 자리로 비워 두고 그 뒤에 (뱃지를 붙이면 그 뒤로 이어짐)
           const cmRow = pt.rows.find(x => /매니저\s*의견/.test(x.p.label)) || pt.rows.find(x => /매니저\s*코멘트/.test(x.p.label));
+          const coRow = pt.rows.find(x => /매니저\s*코멘트/.test(x.p.label)) || cmRow;   // 재계약 예정은 매니저 코멘트 칸
           if (cmRow) {
             const nmR = pt.rows.find(x => /^보험명$/.test(x.p.label.trim())) || pt.rows.find(x => x.tr === pt.t.querySelector('tr'));
             const dtR = pt.rows.find(x => nsp(x.p.label) === '계약일');
@@ -861,8 +862,8 @@
               const cc = cmRow.p.prod[j]; if (!cc) return;
               cc.__bdReserve = 52;
               badgeQ.push([cc, { c: 'rec', t: `🩺 ${g} 실비`, pos: 'a', big: true }, 'auto']);
-              const rc = silsonRenew(g, ctext(dtR.p.prod[j]));
-              if (rc) badgeQ.push([cc, { c: rc.soon ? 'warn' : 'note', t: rc.t, pos: 'a', big: true }, 'auto']);
+              const rc = silsonRenew(g, ctext(dtR.p.prod[j])), co = coRow.p.prod[j];
+              if (rc && rc.y && co) badgeQ.push([co, { c: rc.soon ? 'warn' : 'note', t: `${rc.y}년 재계약 예정`, pos: 'a', big: true }, 'auto']);
             });
           }
           pt.rows.forEach(({ p }) => {
