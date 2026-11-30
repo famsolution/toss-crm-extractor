@@ -525,6 +525,14 @@
     cell.setAttribute('data-tce-ed', '1');
     cell.title = '✏️ 비운 칸 — 원래: ' + list.map(x => x.orig).join('').trim();
   }
+  // 매니저 의견·코멘트 칸에 쓰는 글자 — 자동 글자('35년 재계약')와 직접 쓴 글자 모두 같은 크기·두께 (CRM 글자보다 조금 크고 굵게)
+  const CMT_FW = 700;
+  const CMT_FS = cell => {   // 같은 줄에서 확장이 손대지 않은 CRM 글자 크기(없으면 칸 크기)의 1.1배 — 고친 글자 크기를 다시 읽어 커지지 않게
+    const tr = cell.closest('tr'); let el = null;
+    for (const td of (tr ? tr.querySelectorAll('td') : [cell])) { const n = textNodes(td).find(x => x.parentElement && !x.parentElement.closest('[data-tce-edc],[data-tce-newtxt]')); if (n) { el = n.parentElement; break; } }
+    return Math.round((parseFloat(getComputedStyle(el || cell).fontSize) || 14) * 1.1 * 10) / 10;
+  };
+  const isCmtCell = cell => { const f = cell.closest('tr') && cell.closest('tr').firstElementChild; return !!f && /^매니저\s*(의견|코멘트)/.test((f.textContent || '').trim()); };
   function setCellText(cell, text, color) {
     let list = editedNodes.get(cell);
     if (!list) {
@@ -572,6 +580,7 @@
       if (host === cell || !cell.contains(host.parentElement)) host.appendChild(sp); else host.insertAdjacentElement('afterend', sp);   // 칸 안에만
     }
     if (text !== '' && (color || !hasUnitNode)) paintText(host, numColor);   // 원래 금액 칸을 기본색으로 고치면 CRM 색(빨강 등) 그대로
+    if (host && isCmtCell(cell)) { keepStyle(host); host.style.setProperty('font-size', CMT_FS(cell) + 'px', 'important'); host.style.setProperty('font-weight', String(CMT_FW), 'important'); }
     if (color && unitText !== null) {
       const uEl = hasUnitNode ? list[list.length - 1].node.parentElement : cell.querySelector('[data-tce-unit]');
       if (uEl && uEl !== host) paintText(uEl, tint(color));
@@ -633,8 +642,8 @@
     // 매니저 의견·코멘트 줄의 글자는 그 칸 글자와 같은 크기·두께 (예: '35년 재계약' = CRM '보철 150' 과 같게), 그 밖(사선 옆 금액)은 조금 크고 굵게
     const cmtRow = st.txt && /^매니저\s*(의견|코멘트)/.test(((cell.closest('tr') || {}).firstElementChild || {}).textContent ? cell.closest('tr').firstElementChild.textContent.trim() : '');
     const cellCs = st.txt ? getComputedStyle(cell.querySelector('div,span') || cell) : null;
-    const fsTxt = !st.txt ? 0 : cmtRow ? (parseFloat(cellCs.fontSize) || 14) : Math.max(13.5, Math.min(18, (parseFloat(getComputedStyle(cell).fontSize) || 14) * 1.12));
-    const fwTxt = cmtRow ? (cellCs.fontWeight || 500) : 800;
+    const fsTxt = !st.txt ? 0 : cmtRow ? CMT_FS(cell) : Math.max(13.5, Math.min(18, (parseFloat(getComputedStyle(cell).fontSize) || 14) * 1.12));
+    const fwTxt = cmtRow ? CMT_FW : 800;
     el.style.cssText = `position:absolute;z-index:3;top:50%;transform:translateY(-50%);height:${h}px;left:0;box-sizing:border-box;`
       + (st.txt ? `display:flex;align-items:center;padding:0 1px;color:${st.fg};font:${fwTxt} ${fsTxt}px/1 ${cmtRow ? cellCs.fontFamily : '"Pretendard","Toss Product Sans",-apple-system,"Malgun Gothic",sans-serif'};`
         : `display:flex;align-items:center;padding:0 ${Math.round(h * 0.38)}px;border-radius:${Math.round(h * 0.32)}px;`
@@ -873,6 +882,9 @@
           //   맨 앞은 유지·경고 뱃지를 붙일 자리로 비워 두고 그 뒤에 (뱃지를 붙이면 그 뒤로 이어짐)
           const cmRow = pt.rows.find(x => /매니저\s*의견/.test(x.p.label)) || pt.rows.find(x => /매니저\s*코멘트/.test(x.p.label));
           const coRow = pt.rows.find(x => /매니저\s*코멘트/.test(x.p.label)) || cmRow;   // 재계약 예정은 매니저 코멘트 칸
+          // 매니저 코멘트 칸의 CRM 글자도 확장이 넣는 글자와 같은 크기·두께로 (화면에만, 되돌릴 때 원래대로)
+          { const cr = pt.rows.find(x => /매니저\s*코멘트/.test(x.p.label));
+            if (cr) cr.p.prod.forEach(c => { if (!c || editedNodes.has(c) || /^-?$/.test(ctext(c).trim())) return; textNodes(c).forEach(n => { const el = n.parentElement; if (!el) return; keepStyle(el); el.style.setProperty('font-size', CMT_FS(c) + 'px', 'important'); el.style.setProperty('font-weight', String(CMT_FW), 'important'); }); }); }
           // 1차 상담: 매니저 의견 칸의 '선택해주세요' 글자는 안 보이게 (칸 자리·크기는 그대로)
           if (consult) {
             const opRow = pt.rows.find(x => /매니저\s*의견/.test(x.p.label));
