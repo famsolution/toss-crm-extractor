@@ -630,9 +630,13 @@
     const el = document.createElement('div');
     el.setAttribute(BD, String(idx)); el.setAttribute('aria-hidden', 'true');
     el.setAttribute('data-t', b.t || st.t); el.textContent = b.t || st.t;   // 실제 글자 (이미지 복사에도 똑같이 나오게)
-    const fsTxt = st.txt ? Math.max(13.5, Math.min(18, (parseFloat(getComputedStyle(cell).fontSize) || 14) * 1.12)) : 0;   // 사선 옆 금액은 칸 글자보다 조금 크게
+    // 매니저 의견·코멘트 줄의 글자는 그 칸 글자와 같은 크기·두께 (예: '35년 재계약' = CRM '보철 150' 과 같게), 그 밖(사선 옆 금액)은 조금 크고 굵게
+    const cmtRow = st.txt && /^매니저\s*(의견|코멘트)/.test(((cell.closest('tr') || {}).firstElementChild || {}).textContent ? cell.closest('tr').firstElementChild.textContent.trim() : '');
+    const cellCs = st.txt ? getComputedStyle(cell.querySelector('div,span') || cell) : null;
+    const fsTxt = !st.txt ? 0 : cmtRow ? (parseFloat(cellCs.fontSize) || 14) : Math.max(13.5, Math.min(18, (parseFloat(getComputedStyle(cell).fontSize) || 14) * 1.12));
+    const fwTxt = cmtRow ? (cellCs.fontWeight || 500) : 800;
     el.style.cssText = `position:absolute;z-index:3;top:50%;transform:translateY(-50%);height:${h}px;left:0;box-sizing:border-box;`
-      + (st.txt ? `display:flex;align-items:center;padding:0 1px;color:${st.fg};font:800 ${fsTxt}px/1 "Pretendard","Toss Product Sans",-apple-system,"Malgun Gothic",sans-serif;`
+      + (st.txt ? `display:flex;align-items:center;padding:0 1px;color:${st.fg};font:${fwTxt} ${fsTxt}px/1 ${cmtRow ? cellCs.fontFamily : '"Pretendard","Toss Product Sans",-apple-system,"Malgun Gothic",sans-serif'};`
         : `display:flex;align-items:center;padding:0 ${Math.round(h * 0.38)}px;border-radius:${Math.round(h * 0.32)}px;`
       + `background:${st.bg};color:${st.fg};box-shadow:inset 0 0 0 1px ${st.bd};font:${b.big ? 800 : 700} ${Math.max(11, Math.round(h * (b.big ? 0.58 : 0.5)))}px/1 "Pretendard","Toss Product Sans",-apple-system,"Malgun Gothic",sans-serif;`)
       + `white-space:nowrap;letter-spacing:-.2px;pointer-events:${mode === 'badge' && !auto ? 'auto' : 'none'};cursor:${mode === 'badge' && !auto ? 'grab' : 'default'};user-select:none;`;
