@@ -539,7 +539,8 @@
     else if (m && tpl && cell.closest('table') === tpl.num.closest('table')) { numText = fmtNum(m[1]); unitText = (tpl.unit.textContent || '').trim(); }   // 금액 표의 빈 칸에 숫자만 → 같은 표 단위(만원)
     if (unitText === '만') unitText = '만원';   // CRM 표기와 같게
     if (unitText === '억') unitText = '억원';
-    const numColor = color || (tpl ? getComputedStyle(tpl.num).color : '#1B242D');
+    // 금액이 아닌 글자(매니저 코멘트 등)는 CRM 회색(반투명) 말고 또렷한 진한 색
+    const numColor = color || (unitText === null ? '#1B242D' : tpl ? getComputedStyle(tpl.num).color : '#1B242D');
     list.forEach(x => { x.node.nodeValue = ''; });
     list[0].node.nodeValue = numText;
     const host = list[0].node.parentElement;
