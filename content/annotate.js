@@ -1647,15 +1647,28 @@
       .bdh{display:flex;align-items:center;justify-content:space-between;font-size:13px;color:#1F2330}
       .bdh .x{border:0;background:transparent;color:#9CA3AF;font-size:13px;width:24px;height:24px;border-radius:8px}
       .bdh .x:hover{background:#F1F2F7;color:#4B5163}
-      .w.dock{right:auto;align-items:flex-start;gap:6px}
-      .dock .top{gap:6px}
-      .dock .pwr{height:28px}.dock .pwr .kn{width:20px;height:20px}
-      .dock .ta,.dock .an,.dock .wb{height:30px;padding:0 12px;font-size:12.5px;box-shadow:none;display:flex;align-items:center;gap:4px}
-      .dock .an{box-shadow:inset 0 0 0 1.5px #D1D5DB;margin-left:0}
-      .dock .ws{width:30px;height:30px;font-size:14px;box-shadow:inset 0 0 0 1px rgba(17,24,39,.14);margin-left:0}
-      .dock .fab{height:30px;padding:0 12px 0 4px;font-size:12.5px;box-shadow:none}
-      .dock .fab i{width:22px;height:22px;font-size:11.5px;box-shadow:none}
-      .dock .offl{padding:5px 10px;box-shadow:none;background:#F3F4F6}
+      /* 🧭 CRM 맨 위 메뉴(문의·노하우)와 같은 모양 — 글자 메뉴, 14px·500, 회색 글자, 마우스 올리면 옅은 회색 바탕 */
+      .w.dock{right:auto;align-items:flex-start;gap:6px;font-family:"Toss Product Sans",Tossface,-apple-system,BlinkMacSystemFont,"Pretendard","Malgun Gothic",sans-serif}
+      .dock .top{gap:2px;height:30px;padding-left:12px;position:relative}
+      .dock .top::before{content:"";position:absolute;left:0;top:7px;width:1px;height:16px;background:rgba(25,33,61,.12)}
+      .dock .top>button,.dock .offl{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:5px;height:30px;padding:6px 10px;border-radius:8px;
+        font:500 14px/20px "Toss Product Sans",Tossface,-apple-system,BlinkMacSystemFont,"Pretendard","Malgun Gothic",sans-serif;color:rgba(28,31,39,.77);cursor:pointer;white-space:nowrap;transition:background .12s,color .12s}
+      .dock .top>button:hover{background:rgba(2,32,71,.05);color:rgb(30,31,33)}
+      .dock .top>button.sel,.dock .top>button.on{color:rgb(30,31,33);background:rgba(2,32,71,.05);font-weight:600}
+      .dock .top>button:disabled{opacity:.45;cursor:default}
+      .dock .ta{font-weight:700;letter-spacing:.3px}
+      .dock .wb b{color:#F04452;font-weight:700}
+      .dock .ws{font-size:15px}
+      .dock .fab i{all:unset;font-size:14px;line-height:1}
+      .dock .offl{cursor:default;color:rgba(28,31,39,.5)}
+      .dock .pwr{gap:7px!important;flex-direction:row!important;padding:6px 8px!important}
+      .dock .pwr .kn{position:relative;width:30px;height:18px;border-radius:99px;background:#D1D6DB;box-shadow:none;transition:background .15s}
+      .dock .pwr .kn::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2);transition:transform .15s}
+      .dock .pwr.on .kn{background:#3182F6}
+      .dock .pwr.on .kn::after{transform:translateX(12px)}
+      .dock .pwr b{font-weight:500;font-size:13px}
+      .dock .top>button.pwr.on{background:transparent;font-weight:500}
+      .dock .top>button.pwr:hover{background:rgba(2,32,71,.05)}
       .dock .strip,.dock .bdl{position:static;order:1;animation:none}
       .dock .p{order:2;max-height:calc(100vh - 90px)}
       .pwr{display:flex;align-items:center;gap:6px;border:0;height:34px;padding:0 11px 0 5px;border-radius:999px;background:#E5E7EB;color:#6B7280;font-size:12px;letter-spacing:.3px;box-shadow:0 2px 8px rgba(17,24,39,.12);cursor:pointer;transition:background .15s}
