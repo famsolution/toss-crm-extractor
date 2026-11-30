@@ -620,9 +620,19 @@
     const slot = cell.__bdSlot;
     let left;
     if (auto) { (cell.__autoBd || (cell.__autoBd = [])).push({ el, h, fs: parseFloat(el.style.fontSize) || 12 }); autoCells.add(cell); return; }   // 자동 뱃지는 칸별로 모아서 한 줄에 맞춤
-    if (b.pos === 'r') { left = slot.r - w; slot.r = left - 4; }
-    else { left = slot.a; slot.a = left + w + 4; }
-    el.style.left = Math.round(Math.max(2, Math.min(W - w - 2, left))) + 'px';
+    if (st.txt && b.pos !== 'r' && w > W - slot.a - 2) {   // 금액 글자가 칸에 안 들어가면 줄여서 맞춤, 그래도 안 되면 글자 아래 줄로
+      const room = W - slot.a - 2, fs0 = parseFloat(el.style.fontSize) || 14, fs = fs0 * room / w;
+      if (fs >= 10.5) el.style.fontSize = fs.toFixed(1) + 'px';
+      else {
+        el.style.fontSize = Math.max(10.5, Math.min(fs0, fs0 * (W - 6) / w)).toFixed(1) + 'px';
+        el.style.top = 'auto'; el.style.bottom = '1px'; el.style.transform = 'none'; el.style.height = 'auto';
+        el.style.left = '4px'; return;
+      }
+    }
+    const w2 = el.offsetWidth;
+    if (b.pos === 'r') { left = slot.r - w2; slot.r = left - 4; }
+    else { left = slot.a; slot.a = left + w2 + 4; }
+    el.style.left = Math.round(Math.max(2, Math.min(W - w2 - 2, left))) + 'px';
   }
   // 자동 뱃지 한 줄 맞춤 — 글자(+'경고') 뒤 남은 자리에 모두 들어가게 크기를 함께 줄인다 (아래로 내려가지 않음)
   const autoCells = new Set();
@@ -751,6 +761,7 @@
       if (!enabled || !cid) return;
       const badgeQ = [], strikeQ = [], circleQ = [], yrsQ = [], boxQ = [];
       const consult = !!(enabled && /^(badge|strike|circle|erase)$/.test(mode));   // 1차 상담 중
+      let addedAuto = false;
       if (warnOn) { try { scanCI(); } catch (e) {} }
       roots().forEach(root => {
         const scan = scanRoot(root);
@@ -781,6 +792,7 @@
               const wo = data.warnOff || {};
               if (key && wo[key + '|*']) continue;   // 이 보험 경고 모두 해제
               let yrsTo = null;   // 1차 상담: 갱신형 보험 납입기간을 100세 기준 연수로 바꿔 보여 줌
+              let addHit = false; // 비갱신 25년납 이상 추가납
               wRules.forEach(rule => {
                 if (!rule.on || !(rule.conds || []).length || !rule.conds.every(c => wTest(c, vals))) return;
                 let shown = false;
@@ -791,6 +803,7 @@
                   if (rule.show === 'badge') {
                     const left100 = ageM ? 100 - +ageM[1] : null;
                     if (consult && rule.id === 'yrs' && f === 'payYears' && left100 != null && root === document) { yrsTo = left100; yrsQ.push([c, left100]); shown = true; return; }   // 뱃지 대신 납입기간 숫자를 바꿈
+                    if (rule.id === 'add25') addHit = true;
                     const tot100 = left100 != null && vals.prem != null ? (vals.paid || 0) + vals.prem * 12 * left100 : null;
                     const t = String(rule.text || '').replace(/\{100-나이\}/g, left100 != null ? String(left100) : '?')
                       .replace(/\{납입년\}/g, vals.payYears != null ? String(vals.payYears) : '?')
@@ -809,6 +822,14 @@
                   if (!hc || !hc.hasAttribute(HIDE)) { warnKeys.add(key); if (rule.numTag) { if (!tagKeys.has(key)) tagKeys.set(key, new Set()); tagKeys.get(key).add(rule.numTag); } }
                 }
               });
+              // 1차 상담: 비갱신 25·30년납… → 총보험료 옆에 '약 N원 추가납' (빨간 글자 — 고치기·지우기 가능, 지우면 다시 안 붙음)
+              //   추가납 = 총보험료 × 납입년% ÷ (100 + 납입년%)  — 예: 30년납 700만원 → 약 161만원 (20년납이면 냈을 금액보다 더 내는 몫)
+              if (consult && root === document && key && addHit && R.total && R.total.p.prod[j] && vals.total && vals.payYears >= 25
+                && !(data.addOff || {})[key] && !data.badges.some(b => b.byAdd && b.col === key && b.sec === pt.sec)) {
+                const ex = vals.total * vals.payYears / (100 + vals.payYears);
+                data.badges.push({ sec: pt.sec, row: R.total.p.label, col: key, pos: 'a', c: 't-red', t: '약 ' + (Math.round(ex / 1000) * 1000).toLocaleString('ko-KR') + '원 추가납', byAdd: 1 });
+                addedAuto = true;
+              }
               // 1차 상담: 25년납 이상(바꾼 연수 포함)은 납입기간 숫자에 빨간 둥근 테두리
               if (consult && root === document) { const pc = cellOf('payYears'), y = yrsTo != null ? yrsTo : yrs; if (pc && y != null && y >= 25) boxQ.push(pc); }
             }
@@ -836,7 +857,7 @@
               if (h) paint(c, h.color);
               const ed = data.edits.find(x => x.sec === pt.sec && x.row === p.label && x.col === key);
               if (ed) setCellText(c, ed.text, ed.color);
-              data.badges.forEach((b, bi) => { if (b.sec === pt.sec && b.row === p.label && b.col === key) badgeQ.push([c, b, bi]); });
+              data.badges.forEach((b, bi) => { if (b.sec === pt.sec && b.row === p.label && b.col === key && (consult || !b.byAdd)) badgeQ.push([c, b, bi]); });   // 추가납 금액은 1차 상담 중에만
               if ((data.strikes || []).some(x => x.sec === pt.sec && x.row === p.label && x.col === key)) strikeQ.push(c);
               (data.circles || []).forEach(x => { if (x.sec === pt.sec && x.row === p.label && x.col === key) circleQ.push([c, x.w]); });
             });
@@ -860,6 +881,7 @@
         drawCircle(c, m[0], true);
       });
       selRepaint();
+      if (addedAuto) setTimeout(() => saveCustomer(), 0);
     } finally { setTimeout(() => { applying = false; }, 0); }
     setTimeout(syncWarnCount, 0);
     if (painted.size && document.querySelector('[role="dialog"]')) { setTimeout(scheduleRedraw, 400); setTimeout(scheduleRedraw, 1200); }
@@ -1964,11 +1986,13 @@
     if (key === 's') return cell.querySelector('[data-tce-strike]:not([data-tce-circle])');
     return Array.prototype.find.call(cell.children, c => c.hasAttribute(HL)) || null;
   }
+  // 자동으로 붙인 '추가납' 금액을 지우면 그 보험엔 다시 붙이지 않음
+  function addOff(b) { if (b && b.byAdd) { data.addOff = data.addOff || {}; data.addOff[b.col] = 1; } }
   async function deleteObj(key, loc) {
     const same = v => v.sec === loc.sec && v.row === loc.row && v.col === loc.col;
     let msg = '';
     snapshot();
-    if (key[0] === 'b') { const i = Number(key.slice(2)); const b = data.badges[i]; if (!b) return; data.badges.splice(i, 1); msg = `🏷 '${b.t}' 뱃지`; }
+    if (key[0] === 'b') { const i = Number(key.slice(2)); const b = data.badges[i]; if (!b) return; data.badges.splice(i, 1); addOff(b); msg = `🏷 '${b.t}' 뱃지`; }
     else if (key[0] === 'c') { const w = key.slice(2); const i = data.circles.findIndex(v => same(v) && (v.w || '') === w); if (i < 0) return; data.circles.splice(i, 1); msg = '◯ 원'; }
     else if (key === 's') { data.strikes = data.strikes.filter(v => !same(v)); data.badges = data.badges.filter(b => !(b.byStrike && same(b))); msg = '⟋ 사선'; }
     else { data.hl = data.hl.filter(v => !(v.sec === loc.sec && v.row === loc.row && (v.col === loc.col || v.col === '*'))); msg = '🖍 형광펜'; }
@@ -2061,7 +2085,7 @@
     const n = data.badges.filter(hit).length + data.strikes.filter(hit).length + data.circles.filter(hit).length + data.hl.filter(x => x.sec === loc.sec && x.row === loc.row && (loc.isLabel || x.col === loc.col || x.col === '*')).length;
     if (!n) { toast('이 칸에는 지울 표시가 없습니다'); return; }
     snapshot();
-    data.badges = data.badges.filter(x => !hit(x)); data.strikes = data.strikes.filter(x => !hit(x)); data.circles = data.circles.filter(x => !hit(x));
+    data.badges.filter(hit).forEach(addOff); data.badges = data.badges.filter(x => !hit(x)); data.strikes = data.strikes.filter(x => !hit(x)); data.circles = data.circles.filter(x => !hit(x));
     data.hl = data.hl.filter(x => !(x.sec === loc.sec && x.row === loc.row && (loc.isLabel || x.col === loc.col || x.col === '*')));
     await saveCustomer(); applyAll(); renderBar();
     toast(`🧽 ${n}개를 지웠습니다 (Ctrl+Z 로 되돌리기)`);
@@ -2421,7 +2445,7 @@
     }
     if (ref.kind === 'badge') {
       const b = data.badges[ref.idx]; if (!b) { closePop(); return; }
-      if (a === 'del') { data.badges.splice(ref.idx, 1); closePop(); toast(`🏷 '${b.t}' 뱃지를 지웠습니다 (Ctrl+Z 로 되돌리기)`); }
+      if (a === 'del') { data.badges.splice(ref.idx, 1); addOff(b); closePop(); toast(`🏷 '${b.t}' 뱃지를 지웠습니다 (Ctrl+Z 로 되돌리기)`); }
       else if (a.startsWith('c-')) { const was = BADGES.some(x => x.t === b.t); b.c = a.slice(2); if (was || !b.t) b.t = badgeStyle(b.c).t; }
       else if (a === 'txt') {
         let v = popRoot.querySelector('.in').value.trim();
