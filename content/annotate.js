@@ -1622,6 +1622,10 @@
       .bdh{display:flex;align-items:center;justify-content:space-between;font-size:13px;color:#1F2330}
       .bdh .x{border:0;background:transparent;color:#9CA3AF;font-size:13px;width:24px;height:24px;border-radius:8px}
       .bdh .x:hover{background:#F1F2F7;color:#4B5163}
+      .pwr{display:flex;align-items:center;gap:6px;border:0;height:34px;padding:0 11px 0 5px;border-radius:999px;background:#E5E7EB;color:#6B7280;font-size:12px;letter-spacing:.3px;box-shadow:0 2px 8px rgba(17,24,39,.12);cursor:pointer;transition:background .15s}
+      .pwr .kn{width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(17,24,39,.3);transition:transform .15s}
+      .pwr.on{background:#10B981;color:#fff;flex-direction:row-reverse;padding:0 5px 0 11px}
+      .offl{align-self:center;font-size:12.5px;font-weight:700;color:#6B7280;background:rgba(255,255,255,.92);padding:7px 11px;border-radius:999px;box-shadow:0 2px 8px rgba(17,24,39,.1)}
       .strip{position:absolute;right:0;bottom:calc(100% + 8px);animation:pin .16s ease}
       .tools{display:flex;gap:4px;padding:5px;background:rgba(255,255,255,.96);backdrop-filter:blur(14px);border-radius:16px;box-shadow:0 1px 2px rgba(17,24,39,.05),0 12px 32px rgba(17,24,39,.18),inset 0 0 0 1px rgba(17,24,39,.06)}
       .top{display:flex;gap:8px;align-items:center}
@@ -1686,8 +1690,8 @@
           <input class="bt" maxlength="12" placeholder="직접 쓰기 (비우면 '${badgeStyle(curBadge).t}')" value="${customBadge.replace(/"/g, '&quot;')}">
           <div class="tip">칸 누르면 붙이기 · 끌면 옮기기<br>뱃지 누르면 선택 → <b>Del</b> 삭제 · 두 번 누르면 수정</div>
         </div>` : ''}
-        <div class="top">${enabled && !taOpen ? '<button class="ta" data-a="ta" title="눌러서 경고 상품 보기">TA</button>' : ''}${enabled && taOpen ? `<button class="wb" data-a="warnleft" ${warnShownN ? '' : 'disabled'} title="화면에 보이는 경고 상품 ${warnShownN}개 — 누르면 표 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 (Ctrl+Z 로 되돌리기)">⚠ 경고 상품 <b>${warnShownN}개</b></button>` : ''}
-        ${enabled ? `<button class="an ${/^(badge|strike|circle|erase)$/.test(mode) ? 'sel' : ''}" data-a="analysis" title="1차 상담 도구 — 유지·경고·확인·주의 뱃지, 보험료 사선">📊 1차 상담</button>` : ''}${enabled ? '<button class="ws" data-a="wsettings" title="경고 조건 설정 (추가·수정·삭제)">⚙</button>' : ''}<button class="fab ${mode ? 'on' : ''} ${!enabled ? 'off' : ''}" data-a="toggle"><i>${fabIcon}</i>${fabLabel}</button></div>
+        <div class="top"><button class="pwr ${enabled ? 'on' : ''}" data-a="power" title="${enabled ? '표시 도구 끄기 — 경고·뱃지·형광펜 등을 모두 숨기고 원래 CRM 화면으로' : '표시 도구 켜기'}"><span class="kn"></span><b>${enabled ? 'ON' : 'OFF'}</b></button>${enabled && !taOpen ? '<button class="ta" data-a="ta" title="눌러서 경고 상품 보기">TA</button>' : ''}${enabled && taOpen ? `<button class="wb" data-a="warnleft" ${warnShownN ? '' : 'disabled'} title="화면에 보이는 경고 상품 ${warnShownN}개 — 누르면 표 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 (Ctrl+Z 로 되돌리기)">⚠ 경고 상품 <b>${warnShownN}개</b></button>` : ''}
+        ${enabled ? `<button class="an ${/^(badge|strike|circle|erase)$/.test(mode) ? 'sel' : ''}" data-a="analysis" title="1차 상담 도구 — 유지·경고·확인·주의 뱃지, 보험료 사선">📊 1차 상담</button>` : ''}${enabled ? '<button class="ws" data-a="wsettings" title="경고 조건 설정 (추가·수정·삭제)">⚙</button>' : ''}${enabled ? `<button class="fab ${mode ? 'on' : ''}" data-a="toggle"><i>${fabIcon}</i>${fabLabel}</button>` : '<span class="offl">표시 도구 꺼짐</span>'}</div>
         ${barOpen ? `<div class="p">
           ${enabled ? `
           ${mode === 'hl' ? `
@@ -1729,6 +1733,7 @@
   async function onBar(e) {
     const a = e.currentTarget.dataset.a;
     if (a === 'toggle') { barOpen = !barOpen; renderBar(); return; }
+    if (a === 'power') { const on = !enabled; if (!on) { mode = ''; barOpen = false; taOpen = false; clearSel(); closeEditor(); } await setEnabled(on); return; }
     if (a === 'more') { moreOpen = !moreOpen; renderBar(); return; }
     if (a === 'bdl-x') { bdlHide = true; renderBar(); return; }
     if (a.startsWith('pp-')) { ppMode = a.slice(3); try { chrome.storage.local.set({ anno_pp_mode: ppMode }); } catch (x) {} renderBar(); toast('🎨 페인트프로로 보낼 때: ' + ({ ask: '매번 물어보기', with: '표시 포함', plain: '순서만 (표시 빼기)' })[ppMode]); return; }
