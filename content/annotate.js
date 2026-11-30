@@ -625,7 +625,9 @@
       + 'html[data-tce-consult] .tce-warn,html[data-tce-consult] .tce-warn-t,html[data-tce-consult] [data-tce-bd="auto"]{opacity:.28!important;animation:none!important}'
       + 'html[data-sdh-capturing] .tce-warn{animation:none!important}'
       + 'html[data-sdh-capturing] [data-tce-ghost]{display:none!important}'
-      + 'html[data-tce-consult] [data-tce-hideph]{visibility:hidden!important}'   // 1차 상담: 매니저 의견 '선택해주세요' 숨김
+      + 'html[data-tce-consult] [data-tce-hideph]{visibility:hidden!important}'
+      // 1차 상담 중 이미지로 보낼 때는 1차 상담 내용만 — TA(경고 밑줄·꼬리표·자동 뱃지·CI·확인)는 빼고
+      + 'html[data-sdh-capturing][data-tce-consult] .tce-warn,html[data-sdh-capturing][data-tce-consult] .tce-warn-t,html[data-sdh-capturing][data-tce-consult] .tce-chk,html[data-sdh-capturing][data-tce-consult] [data-tce-bd="auto"]{display:none!important}'   // 1차 상담: 매니저 의견 '선택해주세요' 숨김
       // 🎨 페인트프로 '순서만' — 넣은 표시(뱃지·사선·원·형광펜·경고)는 빼고 순서·글자 수정만 찍힘
       + 'html[data-sdh-plain] [data-tce-bd],html[data-sdh-plain] [data-tce-strike],html[data-sdh-plain] [data-tce-warn],html[data-sdh-plain] [data-tce-hl]{display:none!important}'
       + 'html[data-sdh-capturing]:not([data-tce-consult]) .tce-warn{opacity:1!important}';
@@ -652,7 +654,7 @@
     el.style.cssText = `position:absolute;z-index:3;top:50%;transform:translateY(-50%);height:${h}px;left:0;box-sizing:border-box;`
       + (st.txt ? `display:flex;align-items:center;padding:0 1px;color:${st.fg};font:${fwTxt} ${fsTxt}px/1 ${cmtRow ? cellCs.fontFamily : '"Pretendard","Toss Product Sans",-apple-system,"Malgun Gothic",sans-serif'};`
         : `display:flex;align-items:center;padding:0 ${Math.round(h * 0.38)}px;border-radius:${Math.round(h * 0.32)}px;`
-      + `background:${st.bg};color:${st.fg};box-shadow:inset 0 0 0 1px ${st.bd};font:${b.big || xl ? 800 : 700} ${Math.max(11, Math.round(h * (xl ? 0.62 : b.big ? 0.58 : 0.5)))}px/1 "Pretendard","Toss Product Sans",-apple-system,"Malgun Gothic",sans-serif;`)
+      + `background:${st.bg};color:${st.fg};border:1px solid ${st.bd};font:${b.big || xl ? 800 : 700} ${Math.max(11, Math.round(h * (xl ? 0.62 : b.big ? 0.58 : 0.5)))}px/1 "Pretendard","Toss Product Sans",-apple-system,"Malgun Gothic",sans-serif;`)
       + `white-space:nowrap;letter-spacing:-.2px;pointer-events:${mode === 'badge' && !auto ? 'auto' : 'none'};cursor:${mode === 'badge' && !auto ? 'grab' : 'default'};user-select:none;`;
     cell.appendChild(el);
     // 🧲 가로도 자석 — 글자 바로 뒤('a') 또는 칸 오른쪽 끝('r')에 붙는다. 같은 칸 여러 개면 나란히.
@@ -853,7 +855,7 @@
                   if (key && wo[key + '|' + rowLabel]) return;   // 이 칸 경고만 해제
                   if (rule.show === 'badge') {
                     const left100 = ageM ? 100 - +ageM[1] : null;
-                    if (consult && rule.id === 'yrs' && f === 'payYears' && left100 != null && root === document) { yrsTo = left100; yrsQ.push([c, left100]); shown = true; return; }   // 뱃지 대신 납입기간 숫자를 바꿈
+                    if (consult && rule.id === 'yrs' && f === 'payYears' && left100 != null) { yrsTo = left100; yrsQ.push([c, left100]); shown = true; return; }   // 뱃지 대신 납입기간 숫자를 바꿈
                     if (rule.id === 'add25') addHit = true;
                     const tot100 = left100 != null && vals.prem != null ? (vals.paid || 0) + vals.prem * 12 * left100 : null;
                     const t = String(rule.text || '').replace(/\{100-나이\}/g, left100 != null ? String(left100) : '?')
@@ -883,7 +885,7 @@
                 addedAuto = true;
               }
               // 1차 상담: 25년납 이상(바꾼 연수 포함)은 납입기간 숫자에 빨간 둥근 테두리
-              if (consult && root === document) { const pc = cellOf('payYears'), y = yrsTo != null ? yrsTo : yrs; if (pc && y != null && y >= 25) boxQ.push(pc); }
+              if (consult) { const pc = cellOf('payYears'), y = yrsTo != null ? yrsTo : yrs; if (pc && y != null && y >= 25) boxQ.push(pc); }
             }
           }
           // 🩺 실비(실손) 보험은 '매니저 의견' 칸(없으면 '매니저 코멘트')에 몇 세대 실비인지·재가입 시점 (계약일 기준, 화면·이미지에만)
@@ -920,7 +922,7 @@
                   data.badges.push({ sec: pt.sec, row: cmRow.p.label, col: gkey, pos: 'a', c: 'rec', t: `🩺 ${g} 실비`, byGen: 1, xl: true });
                   addedAuto = true;
                 }
-              } else badgeQ.push([cc, { c: 'rec', t: `🩺 ${g} 실비`, pos: 'a', xl: true }, 'auto']);
+              } else if (!consult) badgeQ.push([cc, { c: 'rec', t: `🩺 ${g} 실비`, pos: 'a', xl: true }, 'auto']);   // 1차 상담 중엔 (미리보기 창에서도) 저장된 뱃지만
               const rc = silsonRenew(g, ctext(dtR.p.prod[j])), co = coRow.p.prod[j];
               if (rc && rc.y && co) {
                 const rt = `${String(rc.y).slice(2)}년 재계약`, key = keys[j];
@@ -930,7 +932,7 @@
                     data.badges.push({ sec: pt.sec, row: coRow.p.label, col: key, pos: 'a', c: rc.soon ? 't-red' : 't-black', t: rt, byRenew: 1 });
                     addedAuto = true;
                   }
-                } else badgeQ.push([co, { c: rc.soon ? 't-red' : 't-black', t: rt, pos: 'a' }, 'auto']);   // 상자 없이 글자만 (예: 35년 재계약)
+                } else if (!consult) badgeQ.push([co, { c: rc.soon ? 't-red' : 't-black', t: rt, pos: 'a' }, 'auto']);   // 상자 없이 글자만 (예: 35년 재계약)
               }
             });
           }
