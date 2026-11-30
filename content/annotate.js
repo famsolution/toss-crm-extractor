@@ -694,7 +694,7 @@
     }
     return null;
   }
-  // ◯ 빨간 둥근 테두리 (예전 타원 → 둥근 네모). auto=true 는 1차 상담의 25년납 이상 자동 표시
+  // ◯ 빨간 원 (가로·세로 같은 정원). auto=true 는 1차 상담의 25년납 이상 자동 표시
   function drawCircle(cell, word, auto) {
     if (getComputedStyle(cell).display === 'none') return;
     const f = wordRect(cell, word) || wordRect(cell, ''); if (!f) return;
@@ -703,15 +703,15 @@
       if (getComputedStyle(cell).position === 'static') cell.style.setProperty('position', 'relative');
     }
     const { q, box } = f; const k = box.width ? cell.offsetWidth / box.width : 1;
-    const px = Math.max(5, q.height * 0.3), py = Math.max(3, q.height * 0.2);
-    const x = (q.left - box.left) * k - cell.clientLeft - px, y = (q.top - box.top) * k - cell.clientTop - py, w = q.width * k + px * 2, h = q.height * k + py * 2;
+    // 가로·세로가 같은 원 — 글자 가운데에, 지름 = 글자 폭·높이 중 큰 쪽 + 여백
+    const tw = q.width * k, th = q.height * k, dm = Math.max(tw, th) + Math.max(8, th * 0.45);
+    const x = (q.left - box.left) * k - cell.clientLeft + tw / 2 - dm / 2, y = (q.top - box.top) * k - cell.clientTop + th / 2 - dm / 2, w = dm, h = dm;
     const NS = 'http://www.w3.org/2000/svg';
     const sv = document.createElementNS(NS, 'svg'); sv.setAttribute('data-tce-strike', ''); if (auto) sv.setAttribute('data-tce-auto', ''); else sv.setAttribute('data-tce-circle', word || ''); sv.setAttribute('aria-hidden', 'true');
     sv.setAttribute('width', w.toFixed(1)); sv.setAttribute('height', h.toFixed(1)); sv.setAttribute('viewBox', `0 0 ${w.toFixed(1)} ${h.toFixed(1)}`);
     sv.style.cssText = `position:absolute;left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;pointer-events:none;z-index:4;overflow:visible`;
-    const el = document.createElementNS(NS, 'rect'), sw = 3;
-    el.setAttribute('x', (sw / 2).toFixed(1)); el.setAttribute('y', (sw / 2).toFixed(1)); el.setAttribute('width', (w - sw).toFixed(1)); el.setAttribute('height', (h - sw).toFixed(1));
-    el.setAttribute('rx', Math.min((h - sw) / 2, 9).toFixed(1));
+    const el = document.createElementNS(NS, 'circle'), sw = 3;
+    el.setAttribute('cx', (w / 2).toFixed(1)); el.setAttribute('cy', (h / 2).toFixed(1)); el.setAttribute('r', ((w - sw) / 2).toFixed(1));
     el.setAttribute('fill', 'none'); el.setAttribute('stroke', '#EF4444'); el.setAttribute('stroke-width', String(sw));
     sv.appendChild(el); cell.appendChild(sv);
   }
