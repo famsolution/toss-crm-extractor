@@ -1669,8 +1669,14 @@
       .dock .pwr b{font-weight:500;font-size:13px}
       .dock .top>button.pwr.on{background:transparent;font-weight:500}
       .dock .top>button.pwr:hover{background:rgba(2,32,71,.05)}
-      .dock .strip,.dock .bdl{position:static;order:1;animation:none}
-      .dock .p{order:2;max-height:calc(100vh - 90px)}
+      /* 메뉴에 붙었을 때: 버튼 줄 → 도구 줄 → [뱃지 창 | 설정 창] 가로로 */
+      .w.dock{display:grid;grid-template-columns:auto auto;justify-items:start;align-items:start;column-gap:10px;row-gap:8px}
+      .dock .top{grid-row:1;grid-column:1/-1}
+      .dock .strip{grid-row:2;grid-column:1/-1}
+      .dock .strip,.dock .bdl{position:static;animation:none}
+      .dock .bdl{grid-row:3;grid-column:1;width:290px}
+      .dock .p{grid-row:3;grid-column:1;max-height:calc(100vh - 150px)}
+      .dock .bdl ~ .p{grid-column:2}
       .pwr{display:flex;align-items:center;gap:6px;border:0;height:34px;padding:0 11px 0 5px;border-radius:999px;background:#E5E7EB;color:#6B7280;font-size:12px;letter-spacing:.3px;box-shadow:0 2px 8px rgba(17,24,39,.12);cursor:pointer;transition:background .15s}
       .pwr .kn{width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(17,24,39,.3);transition:transform .15s}
       .pwr.on{background:#10B981;color:#fff;flex-direction:row-reverse;padding:0 5px 0 11px}
