@@ -396,7 +396,7 @@
         if (w < 200 || h < 200) continue;
         if (Math.abs(w / h - want) / want < 0.015) {
           const k = im.width / w, d = window.devicePixelRatio || 1;
-          return ![1, 2, 3, d, 2 * d, 3 * d].some(function (c) { return Math.abs(k / c - 1) < 0.02; });
+          return ![1, 1.5, 2, 3, d, 1.5 * d, 2 * d, 3 * d].some(function (c) { return Math.abs(k / c - 1) < 0.02; });
         }
       }
     } catch (e) {}
@@ -558,6 +558,8 @@
         const clickedAt = Date.now();
         _ppStatus('🎨 페인트프로로 보내는 중… (이미지 복사)');
         // ✏️ 편집 가능 표시: 위치를 재 두고 이미지에서는 뺌 (못 맞추면 아래에서 표시를 넣은 채 다시 찍음)
+        // 다시 찍는 경우 앞 시도에서 숨겨 둔 표시가 '숨김'으로 읽혀 빠지지 않도록 먼저 풀고 잰다
+        try { document.documentElement.removeAttribute('data-sdh-vector'); } catch (e) {}
         _ppMarks = _ppVectorOn ? _ppCollectMarks() : null;
         try { document.documentElement.toggleAttribute('data-sdh-vector', !!_ppMarks); } catch (e) {}
         btn.click();
