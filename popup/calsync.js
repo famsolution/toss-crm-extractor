@@ -139,34 +139,53 @@ const _xmlDoc = t => typeof DOMParser !== 'undefined' ? new DOMParser().parseFro
 const _xq = (node, local) => Array.prototype.filter.call(node.getElementsByTagName('*'), n => n.localName === local);
 const _abs = (base, href) => new URL(href, base).href;
 // 캘린더 주소 찾기: 내 정보 → 캘린더 모음 → 일정을 담는 첫 캘린더 (찾은 주소는 기억)
-async function _csNaverCal(auth) {
+//   표준 찾기(.well-known)가 안 되면 네이버에서 흔히 쓰는 주소들을 차례로 시도하고, 실패하면 시도한 주소·응답을 오류에 남긴다.
+async function _csNaverCal(auth, id) {
   const st = await csState();
   if (st.naverCal) return st.naverCal;
-  const pf = b => `<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">${b}</d:propfind>`;
-  let r = await _dav(CS_NAVER + '/.well-known/caldav', 'PROPFIND', auth, pf('<d:prop><d:current-user-principal/></d:prop>'), { Depth: '0' });
-  if (r.status === 404 || r.status === 405) r = await _dav(CS_NAVER + '/', 'PROPFIND', auth, pf('<d:prop><d:current-user-principal/></d:prop>'), { Depth: '0' });
-  const base = r.url || CS_NAVER + '/';
-  const pr = _xq(_xmlDoc(await r.text()), 'current-user-principal')[0];
-  const phref = pr && _xq(pr, 'href')[0];
-  if (!phref) throw new Error('네이버 캘린더 정보를 찾지 못했습니다 (' + r.status + ')');
-  const purl = _abs(base, phref.textContent.trim());
-  r = await _dav(purl, 'PROPFIND', auth, pf('<d:prop><c:calendar-home-set/></d:prop>'), { Depth: '0' });
-  const hs = _xq(_xmlDoc(await r.text()), 'calendar-home-set')[0];
-  const hh = hs && _xq(hs, 'href')[0];
-  if (!hh) throw new Error('네이버 캘린더 모음을 찾지 못했습니다');
-  const home = _abs(purl, hh.textContent.trim());
-  r = await _dav(home, 'PROPFIND', auth, pf('<d:prop><d:resourcetype/><d:displayname/><c:supported-calendar-component-set/></d:prop>'), { Depth: '1' });
-  const cals = _xq(_xmlDoc(await r.text()), 'response').map(x => {
-    const href = (_xq(x, 'href')[0] || {}).textContent || '';
-    const isCal = _xq(x, 'calendar').length > 0;
-    const comps = _xq(x, 'comp').map(c => c.getAttribute('name'));
-    const name = ((_xq(x, 'displayname')[0] || {}).textContent || '').trim();
-    return { href: _abs(home, href.trim()), isCal, ev: !comps.length || comps.includes('VEVENT'), name };
-  }).filter(c => c.isCal && c.ev);
-  if (!cals.length) throw new Error('일정을 넣을 네이버 캘린더가 없습니다');
-  const pick = cals.find(c => /내\s*캘린더|기본/.test(c.name)) || cals[0];
-  await _csSetState({ naverCal: pick.href, naverCalName: pick.name });
-  return pick.href;
+  id = encodeURIComponent(String(id || '').replace(/@naver\.com$/i, '').trim());
+  const pf = b => `<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">${b}</d:propfind>`;
+  const tried = [];
+  const short = u => u.replace(CS_NAVER, '').replace(id, '{아이디}') || '/';
+  const find = async (url, prop, depth) => {
+    let r;
+    try { r = await _dav(url, 'PROPFIND', auth, pf(prop), { Depth: depth }); }
+    catch (e) { if (/로그인 실패/.test(e.message)) throw e; tried.push(short(url) + ' 연결 오류'); return null; }
+    tried.push(short(url) + ' ' + r.status);
+    if (/nid\.naver\.com|login/i.test(r.url || '')) throw new Error('네이버 로그인 실패 — 아이디와 애플리케이션 비밀번호를 확인하세요 (로그인 화면으로 넘어감)');
+    if (!(r.ok || r.status === 207)) return null;
+    const t = await r.text();
+    if (!/multistatus/i.test(t)) return null;
+    return { doc: _xmlDoc(t), base: r.url || url };
+  };
+  const hrefOf = (x, tag) => { const n = x && _xq(x.doc, tag)[0]; const h = n && _xq(n, 'href')[0]; return h ? _abs(x.base, h.textContent.trim()) : ''; };
+  const ASK = '<d:prop><d:current-user-principal/><c:calendar-home-set/></d:prop>';
+  let home = '', purl = '';
+  // ① 내 정보(principal) 또는 캘린더 모음 주소
+  for (const u of [CS_NAVER + '/.well-known/caldav', CS_NAVER + '/', CS_NAVER + '/principals/users/' + id + '/', CS_NAVER + '/principals/' + id + '/']) {
+    const x = await find(u, ASK, '0');
+    home = hrefOf(x, 'calendar-home-set'); if (home) break;
+    purl = hrefOf(x, 'current-user-principal'); if (purl) break;
+  }
+  if (!home && purl) home = hrefOf(await find(purl, '<d:prop><c:calendar-home-set/></d:prop>', '0'), 'calendar-home-set');
+  // ② 캘린더 모음에서 일정 캘린더 고르기 (못 찾았으면 흔한 주소로)
+  const homes = home ? [home] : [CS_NAVER + '/caldav/' + id + '/calendar/', CS_NAVER + '/calendars/' + id + '/', CS_NAVER + '/caldav/' + id + '/'];
+  for (const h of homes) {
+    const x = await find(h, '<d:prop><d:resourcetype/><d:displayname/><c:supported-calendar-component-set/></d:prop>', '1');
+    if (!x) continue;
+    const cals = _xq(x.doc, 'response').map(rr => {
+      const href = (_xq(rr, 'href')[0] || {}).textContent || '';
+      const isCal = _xq(rr, 'calendar').length > 0;
+      const comps = _xq(rr, 'comp').map(c => c.getAttribute('name'));
+      const name = ((_xq(rr, 'displayname')[0] || {}).textContent || '').trim();
+      return { href: _abs(x.base, href.trim()), isCal, ev: !comps.length || comps.includes('VEVENT'), name };
+    }).filter(c => c.isCal && c.ev);
+    if (!cals.length) continue;
+    const pick = cals.find(c => /내\s*캘린더|기본/.test(c.name)) || cals[0];
+    await _csSetState({ naverCal: pick.href, naverCalName: pick.name });
+    return pick.href;
+  }
+  throw new Error('네이버 캘린더 정보를 찾지 못했습니다 — 시도: ' + tried.join(', '));
 }
 const _icsEsc = s => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 const _icsUn = s => String(s || '').replace(/\\n/gi, '\n').replace(/\\([,;\\])/g, '$1');
@@ -239,7 +258,7 @@ async function _csNaverDel(href, auth) { const r = await _dav(href, 'DELETE', au
 async function csNaverTest() {
   const c = await _csNaverCred(); if (!c) throw new Error(`🔑 비번에 보험사 이름 '${CS_NAVER_LABEL}' 로 네이버 아이디와 애플리케이션 비밀번호를 먼저 저장하세요`);
   await _csSetState({ naverCal: '' });
-  const cal = await _csNaverCal(_csAuth(c));
+  const cal = await _csNaverCal(_csAuth(c), c['ID']);
   return (await csState()).naverCalName || cal;
 }
 
@@ -357,7 +376,7 @@ async function _csSyncRun(opt, o, report) {
       try {
         const c = await _csNaverCred();
         if (!c) throw new Error(`🔑 비번에 '${CS_NAVER_LABEL}' 계정이 없습니다`);
-        const auth = _csAuth(c), cal = await _csNaverCal(auth);
+        const auth = _csAuth(c), cal = await _csNaverCal(auth, c['ID']);
         const r = await _csSyncSide(events, map, tomb, {
           key: 'n',
           list: async () => (await _csNaverList(cal, auth)).filter(x => !x.rrule).map(x => ({ id: x.href, etag: x.etag, extId: /^sdh-/.test(x.uid) ? x.uid.slice(4) : 'n:' + (x.uid || x.href).replace(/[^\w.-]/g, '').slice(-40), ev: x, updatedAt: 0 })),
