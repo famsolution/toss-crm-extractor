@@ -355,6 +355,7 @@
   const warnCells = new Map();   // 칸 → 납입기간 줄인가
   let warnKeys = new Set();       // 경고가 하나라도 있는 보험(번호표에 '경고')
   let ciKeys = new Set();         // CI 특약이 있는 보험(번호표에 'CI')
+  let chkKeys = new Set();        // 치아보험 — 경고 대신 '확인' (경고 개수·모으기에서 빠짐)
   let tagKeys = new Map();        // 보험 → 번호표 경고 옆 꼬리말(예: CI)
   let orderKeys = new Map();      // 보험 → '⚠ 경고' 모으기 순서(작을수록 왼쪽): 과납입 1 · 년납 2 · 년납 특약 3
   const RULE_ORDER = { over25: 1, yrs: 2, yrs2: 3 };
@@ -405,12 +406,13 @@
         const q = r.getBoundingClientRect(); if (q.width < 1) continue;
         const x = (q.left - box.left) * k - el.clientLeft, y = (q.top - box.top) * k - el.clientTop, w = q.width * k, h = q.height * k;
         // 굵은 빨간 밑줄 + 낱말 끝 위에 '경고'
-        const o = document.createElement('div'); o.setAttribute(WARN, ''); o.setAttribute('aria-hidden', 'true'); o.className = 'tce-warn';
+        const CL = info.chk ? '#2563EB' : '#EF2B2B';   // 치아보험은 파란 '확인'
+        const o = document.createElement('div'); o.setAttribute(WARN, ''); o.setAttribute('aria-hidden', 'true'); o.className = info.chk ? 'tce-chk' : 'tce-warn';
         o.style.cssText = `position:absolute;left:${(x - 1).toFixed(1)}px;top:${(y + h - 1).toFixed(1)}px;width:${(w + 2).toFixed(1)}px;height:3px;`
-          + 'background:#EF2B2B;border-radius:2px;pointer-events:none;z-index:4;';
+          + `background:${CL};border-radius:2px;pointer-events:none;z-index:4;`;
         // '경고'는 밑줄 오른쪽, 깜빡이지 않음
-        const tag = document.createElement('div'); tag.setAttribute(WARN, ''); tag.setAttribute('aria-hidden', 'true'); tag.className = 'tce-warn-t'; tag.textContent = '경고';
-        tag.style.cssText = 'display:block;font:800 10px/1 "Pretendard",-apple-system,"Malgun Gothic",sans-serif;color:#fff;background:#EF2B2B;border-radius:5px;padding:2px 4px;white-space:nowrap;box-shadow:0 2px 6px rgba(239,43,43,.4);';
+        const tag = document.createElement('div'); tag.setAttribute(WARN, ''); tag.setAttribute('aria-hidden', 'true'); tag.className = 'tce-warn-t'; tag.textContent = info.chk ? '확인' : '경고';
+        tag.style.cssText = `display:block;font:800 10px/1 "Pretendard",-apple-system,"Malgun Gothic",sans-serif;color:#fff;background:${CL};border-radius:5px;padding:2px 4px;white-space:nowrap;box-shadow:0 2px 6px ${info.chk ? 'rgba(37,99,235,.35)' : 'rgba(239,43,43,.4)'};`;
         tag.style.cssText += `;position:absolute;left:${(Math.max(x + w, lineEnd(n, q)) + 4).toFixed(1)}px;top:${(y + h - 7).toFixed(1)}px;pointer-events:none;z-index:5;`;   // 밑줄 오른쪽 끝에
         el.appendChild(o); el.appendChild(tag);
       }
@@ -419,7 +421,7 @@
   }
   function drawAll() { painted.forEach((color, el) => { if (el.isConnected) drawCell(el, color); }); warnCells.forEach((pay, el) => { if (el.isConnected) drawWarn(el, pay); }); }
   function unWarnAll() {
-    warnCells.clear(); warnKeys = new Set(); ciKeys = new Set(); tagKeys = new Map(); orderKeys = new Map();
+    warnCells.clear(); warnKeys = new Set(); ciKeys = new Set(); chkKeys = new Set(); tagKeys = new Map(); orderKeys = new Map();
     document.querySelectorAll('[' + WARN + ']').forEach(e => e.remove());
     document.querySelectorAll('[data-tce-wnc]').forEach(c => {
       const v = c.getAttribute('data-tce-wnc');
@@ -619,6 +621,7 @@
       + '@keyframes tceBlink{0%,100%{opacity:1}50%{opacity:.15}}'
       + '.tce-warn{animation:tceBlink 1s ease-in-out infinite}'
       // 1차 상담 중에는 TA(자동 경고) 표시를 반투명으로 — 그 위에 뱃지·사선을 새로 올림
+      + 'html[data-tce-consult] .tce-chk{opacity:.28!important}'
       + 'html[data-tce-consult] .tce-warn,html[data-tce-consult] .tce-warn-t,html[data-tce-consult] [data-tce-bd="auto"]{opacity:.28!important;animation:none!important}'
       + 'html[data-sdh-capturing] .tce-warn{animation:none!important}'
       + 'html[data-sdh-capturing] [data-tce-ghost]{display:none!important}'
@@ -839,6 +842,7 @@
               if (key && wo[key + '|*']) continue;   // 이 보험 경고 모두 해제
               let yrsTo = null;   // 1차 상담: 갱신형 보험 납입기간을 100세 기준 연수로 바꿔 보여 줌
               let addHit = false; // 비갱신 25년납 이상 추가납
+              const chk = /치아/.test(nsp(name));   // 치아보험은 경고 대신 '확인'
               wRules.forEach(rule => {
                 if (!rule.on || !(rule.conds || []).length || !rule.conds.every(c => wTest(c, vals))) return;
                 let shown = false;
@@ -857,15 +861,16 @@
                     badgeQ.push([c, { c: rule.color || 'warn', t, pos: 'a', big: !!rule.big }, 'auto']);
                   } else {
                     const info = warnCells.get(c) || { res: [] };
-                    info.res.push(wUnderline(rule, f)); warnCells.set(c, info);
+                    info.res.push(wUnderline(rule, f)); if (chk) info.chk = true; warnCells.set(c, info);
                   }
                   shown = true;
                 });
                 const ord = rule.order != null ? rule.order : RULE_ORDER[rule.id];
-                if (shown && root === document && key && ord != null) { const hc0 = R.name && R.name.p.prod[j]; if (!hc0 || !hc0.hasAttribute(HIDE)) orderKeys.set(key, Math.min(orderKeys.get(key) || 99, ord)); }
+                if (shown && root === document && key && ord != null && !chk) { const hc0 = R.name && R.name.p.prod[j]; if (!hc0 || !hc0.hasAttribute(HIDE)) orderKeys.set(key, Math.min(orderKeys.get(key) || 99, ord)); }
                 if (shown && root === document && key && (rule.show !== 'badge' || rule.count)) {
                   const hc = R.name && R.name.p.prod[j];
-                  if (!hc || !hc.hasAttribute(HIDE)) { warnKeys.add(key); if (rule.numTag) { if (!tagKeys.has(key)) tagKeys.set(key, new Set()); tagKeys.get(key).add(rule.numTag); } }
+                  if (chk) { if (!hc || !hc.hasAttribute(HIDE)) chkKeys.add(key); }
+                  else if (!hc || !hc.hasAttribute(HIDE)) { warnKeys.add(key); if (rule.numTag) { if (!tagKeys.has(key)) tagKeys.set(key, new Set()); tagKeys.get(key).add(rule.numTag); } }
                 }
               });
               // 1차 상담: 비갱신 25·30년납… → 총보험료 옆에 '약 N원 추가납' (빨간 글자 — 고치기·지우기 가능, 지우면 다시 안 붙음)
@@ -1567,7 +1572,7 @@
     try { numRoot.__tables = mainScan().parsed.map(pt => pt.t); } catch (e) { numRoot.__tables = []; }
     // 번호표를 새로 만드는 건 칸 수·고치는 중·옮기는 중이 바뀔 때만 (스크롤 중 다시 만들면 입력칸이 사라짐)
     let ord = []; try { ord = currentOrder(); } catch (e) {}
-    const wk = hs.map((h, i) => !warnKeys.has(ord[i]) ? '' : ('⚠ 경고' + (tagKeys.has(ord[i]) ? ' · ' + [...tagKeys.get(ord[i])].join(' · ') : '')));
+    const wk = hs.map((h, i) => warnKeys.has(ord[i]) ? ('⚠ 경고' + (tagKeys.has(ord[i]) ? ' · ' + [...tagKeys.get(ord[i])].join(' · ') : '')) : chkKeys.has(ord[i]) ? '✔ 확인' : '');
     // 숨긴 보험(빼기·만 보기)은 번호에서 빼고, 보이는 보험만 1,2,3… 차례로 번호를 매긴다
     const visIdx = []; const ordOf = hs.map((h, i) => { if (!shownCell(h)) return -1; visIdx.push(i); return visIdx.length - 1; });
     const consult = inConsult();
@@ -1601,7 +1606,7 @@
           ? `<span class="ed" data-k="${i}" contenteditable="true" spellcheck="false" title="옮길 번호를 쓰고 Enter (Esc 취소)">${o + 1}</span>`
           : `<button class="n" data-k="${i}" ${dis} title="눌러서 번호를 바꾸면 그 자리로 옮깁니다">${o + 1}</button>`)
         + `<button class="ar" data-mv="${i}:1" ${last || numBusy ? 'disabled' : ''} title="오른쪽으로 한 칸">▶</button>`
-        + (wk[i] ? `<i class="wt"${consult ? ' style="opacity:.28"' : ''}>${wk[i].replace(/</g, '&lt;')}</i>` : '') + '</div>';
+        + (wk[i] ? `<i class="wt"${consult || wk[i][0] === '✔' ? ` style="${consult ? 'opacity:.28;' : ''}${wk[i][0] === '✔' ? 'color:#2563EB' : ''}"` : ''}>${wk[i].replace(/</g, '&lt;')}</i>` : '') + '</div>';
     }).join('');
     placeNums();
     numRoot.querySelectorAll('[data-mv]').forEach(b => b.addEventListener('click', ev => {
