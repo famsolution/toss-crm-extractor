@@ -444,7 +444,7 @@
   function restoreEdits() {
     editedNodes.forEach(list => list.forEach(x => { try { if (x.node.nodeValue !== x.orig) x.node.nodeValue = x.orig; } catch (e) {} }));
     editedNodes.clear();
-    document.querySelectorAll('[data-tce-unit]').forEach(el => el.remove());
+    document.querySelectorAll('[data-tce-unit],[data-tce-newtxt]').forEach(el => el.remove());
     document.querySelectorAll('[data-tce-edc]').forEach(el => { const st = el.getAttribute('data-tce-edc'); if (st) el.setAttribute('style', st); else el.removeAttribute('style'); el.removeAttribute('data-tce-edc'); });
     document.querySelectorAll('[data-tce-ed]').forEach(el => { el.removeAttribute('data-tce-ed'); el.removeAttribute('title'); el.style.removeProperty('outline'); el.style.removeProperty('outline-offset'); });
   }
@@ -527,7 +527,17 @@
   }
   function setCellText(cell, text, color) {
     let list = editedNodes.get(cell);
-    if (!list) { list = textNodes(cell).map(n => ({ node: n, orig: n.nodeValue })); if (!list.length) return; editedNodes.set(cell, list); }
+    if (!list) {
+      list = textNodes(cell).map(n => ({ node: n, orig: n.nodeValue }));
+      if (!list.length) {   // 글자가 하나도 없는 빈 칸(예: 치아보험 매니저 코멘트) — 글자 자리를 새로 만들어 넣음 (되돌릴 때 지움)
+        if (String(text == null ? '' : text).trim() === '') return;
+        const host = cell.querySelector('div,span') || cell;
+        const sp = document.createElement('span'); sp.setAttribute('data-tce-newtxt', '');
+        sp.appendChild(document.createTextNode('')); host.appendChild(sp);
+        list = [{ node: sp.firstChild, orig: '' }];
+      }
+      editedNodes.set(cell, list);
+    }
     cell.querySelectorAll('[data-tce-unit]').forEach(x => x.remove());
     text = String(text == null ? '' : text);
     if (text.trim() === '' || text.trim() === '-') { setEmpty(cell, list); return; }
