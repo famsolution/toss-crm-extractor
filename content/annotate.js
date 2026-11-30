@@ -601,7 +601,7 @@
     const el = document.createElement('div');
     el.setAttribute(BD, String(idx)); el.setAttribute('aria-hidden', 'true');
     el.setAttribute('data-t', b.t || st.t); el.textContent = b.t || st.t;   // 실제 글자 (이미지 복사에도 똑같이 나오게)
-    const fsTxt = st.txt ? Math.max(12, Math.min(16, parseFloat(getComputedStyle(cell).fontSize) || 14)) : 0;
+    const fsTxt = st.txt ? Math.max(13.5, Math.min(18, (parseFloat(getComputedStyle(cell).fontSize) || 14) * 1.12)) : 0;   // 사선 옆 금액은 칸 글자보다 조금 크게
     el.style.cssText = `position:absolute;z-index:3;top:50%;transform:translateY(-50%);height:${h}px;left:0;box-sizing:border-box;`
       + (st.txt ? `display:flex;align-items:center;padding:0 1px;color:${st.fg};font:800 ${fsTxt}px/1 "Pretendard","Toss Product Sans",-apple-system,"Malgun Gothic",sans-serif;`
         : `display:flex;align-items:center;padding:0 ${Math.round(h * 0.38)}px;border-radius:${Math.round(h * 0.32)}px;`
