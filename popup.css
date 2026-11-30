@@ -737,3 +737,8 @@ input[name="targetMode"]:checked + * ~ .tm-btn { /* fallback */ }
 .w-wide.is-sidepanel:not(.is-full) body { max-width: 1400px; margin: 0 auto; }
 .is-sidepanel .cred-bar { flex-wrap: wrap; }
 .is-sidepanel .cred-new, .is-sidepanel .header .badge, .is-sidepanel .hd-pcmove { white-space: nowrap; }
+
+/* 🗂 PC 워크스페이스 — 머리말에서 가장 눈에 띄는 버튼 */
+.header .hd-ws { padding: 6px 14px; border: 0; background: linear-gradient(135deg, #2563EB, #7C3AED); color: #fff; font-size: 13.5px; font-weight: 800; box-shadow: 0 2px 8px rgba(37, 99, 235, .35); transition: transform .12s, box-shadow .12s; }
+.header .hd-ws:hover { color: #fff; transform: translateY(-1px); box-shadow: 0 4px 14px rgba(124, 58, 237, .45); }
+.header .hd-ws:active { transform: translateY(0); }
