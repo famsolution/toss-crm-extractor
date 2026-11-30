@@ -42,7 +42,9 @@
   let applying = false;
   const editedNodes = new Map();      // cell → [{node, orig}]
   let lastOrderSig = '';
-  let curGhost = null, ghostXY = null;   // 🏷 커서를 따라다니는 반투명 뱃지
+  let curGhost = null, ghostXY = null;
+  let ppMode = 'ask';   // 🎨 페인트프로로 보낼 때 표시: ask(물어보기) · with(포함) · plain(순서만) — content/paint-pro.js 와 같은 anno_pp_mode
+  try { chrome.storage.local.get(['anno_pp_mode'], v => setTimeout(() => { if (v && /^(ask|with|plain)$/.test(v.anno_pp_mode || '')) { ppMode = v.anno_pp_mode; try { renderBar(); } catch (e) {} } }, 0)); chrome.storage.onChanged.addListener((ch, ar) => { if (ar === 'local' && ch.anno_pp_mode) { ppMode = ch.anno_pp_mode.newValue || 'ask'; try { renderBar(); } catch (e) {} } }); } catch (e) {}   // 🏷 커서를 따라다니는 반투명 뱃지
   let bdlHide = false;   // 🏷 뱃지 고르기 창을 ✕ 로 닫았는지 (뱃지 도구를 다시 고르면 다시 뜸)
 
   let replaying = false;
@@ -255,8 +257,9 @@
     { id: 'yrs', on: true, name: '100세 기준 납입 연수 (갱신형 보험)', conds: [{ f: 'renew', op: 'has', v: '갱신형 보험' }, { f: 'who', op: 'is', v: '본인' }], show: 'badge', at: ['payYears'], text: '{100-나이}년납', color: 'care', count: false, big: true, order: 2 },
     { id: 'yrs2', on: true, name: '100세 기준 납입 연수 (갱신형 특약)', conds: [{ f: 'renew', op: 'has', v: '갱신형 특약' }, { f: 'who', op: 'is', v: '본인' }], show: 'badge', at: ['payYears'], text: '{100-나이}년납 특약', color: 'note', count: false, big: true, order: 3 }
   ];
-  let wRules = JSON.parse(JSON.stringify(DEFAULT_WRULES)), wExcl = '자동차보험';
-  try { chrome.storage.local.get(['anno_wrules', 'anno_wexcl', 'anno_wdefs'], v => setTimeout(() => {   // (아래 도우미 함수가 준비된 뒤 실행)
+  const WEXCL0 = '자동차보험, CM개인용';
+  let wRules = JSON.parse(JSON.stringify(DEFAULT_WRULES)), wExcl = WEXCL0;
+  try { chrome.storage.local.get(['anno_wrules', 'anno_wexcl', 'anno_wdefs', 'anno_wexcl_v'], v => setTimeout(() => {   // (아래 도우미 함수가 준비된 뒤 실행)
     if (v && Array.isArray(v.anno_wrules)) {
       wRules = v.anno_wrules;
       // 예전 '100세 기준 납입 연수'(갱신형 보험·특약 함께)를 보험용으로 바꿈 — 특약은 새 조건('N년납 특약')이 맡음
@@ -272,6 +275,10 @@
       if (add.length) { wRules = wRules.concat(JSON.parse(JSON.stringify(add))); saveWRules(); }
     }
     if (v && typeof v.anno_wexcl === 'string') wExcl = v.anno_wexcl;
+    if (!(v && v.anno_wexcl_v >= 2)) {   // 업데이트: 'CM개인용' 상품도 경고에서 뺌 (한 번만 더함)
+      if (!wWords(wExcl).some(w => nsp(w).toLowerCase() === 'cm개인용')) wExcl = wExcl.trim() ? wExcl.trim().replace(/,\s*$/, '') + ', CM개인용' : 'CM개인용';
+      try { chrome.storage.local.set({ anno_wexcl: wExcl, anno_wexcl_v: 2 }); } catch (e) {}
+    }
     scheduleApply();
   }, 0)); } catch (e) {}
   function saveWRules() { try { chrome.storage.local.set({ anno_wrules: wRules, anno_wexcl: wExcl, anno_wdefs: DEFAULT_WRULES.map(d => d.id) }); } catch (e) {} }
@@ -287,7 +294,7 @@
   function wHas(text, word) {
     if (/^[A-Za-z]+$/.test(word)) return new RegExp('(^|[^A-Za-z])' + word + '([^A-Za-z]|$)').test(text);
     if (/^\d+$/.test(word)) return new RegExp('(^|\\D)' + word + '(\\D|$)').test(text);   // 숫자는 다른 숫자에 붙은 건 안 셈 (3055 ≠ 305)
-    return nsp(text).includes(nsp(word));
+    return nsp(text).toLowerCase().includes(nsp(word).toLowerCase());   // 영문 대소문자 무시 (cm개인용 = CM개인용)
   }
   const reEsc = w => nsp(w).split('').map(ch => ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s*');
   // 조건 하나 검사
@@ -569,6 +576,8 @@
       + 'html[data-tce-consult] .tce-warn,html[data-tce-consult] .tce-warn-t,html[data-tce-consult] [data-tce-bd="auto"]{opacity:.28!important;animation:none!important}'
       + 'html[data-sdh-capturing] .tce-warn{animation:none!important}'
       + 'html[data-sdh-capturing] [data-tce-ghost]{display:none!important}'
+      // 🎨 페인트프로 '순서만' — 넣은 표시(뱃지·사선·원·형광펜·경고)는 빼고 순서·글자 수정만 찍힘
+      + 'html[data-sdh-plain] [data-tce-bd],html[data-sdh-plain] [data-tce-strike],html[data-sdh-plain] [data-tce-warn],html[data-sdh-plain] [data-tce-hl]{display:none!important}'
       + 'html[data-sdh-capturing]:not([data-tce-consult]) .tce-warn{opacity:1!important}';
     (document.head || document.documentElement).appendChild(st);
   })();
@@ -1701,6 +1710,7 @@
             ${mode === 'hl' ? `<div class="row2"><span>형광펜 적용</span><div class="seg sm"><button data-a="s-one" class="${scope === 'one' ? 'sel' : ''}">이 고객</button><button data-a="s-all" class="${scope === 'all' ? 'sel' : ''}">모든 고객</button></div></div>` : ''}
             <button class="tg ${diffLeft ? 'sel' : ''}" data-a="diffleft"><span>다른 피보험자 보험 맨 왼쪽</span><s></s></button>
             <button class="chip" data-a="wsettings" style="align-self:flex-start">⚙ 경고 조건 바꾸기</button>
+            <div class="row2"><span>🎨 페인트프로로 보낼 때</span><div class="seg sm">${[['ask', '물어보기'], ['with', '표시 포함'], ['plain', '순서만']].map(([k, t]) => `<button data-a="pp-${k}" class="${ppMode === k ? 'sel' : ''}">${t}</button>`).join('')}</div></div>
             <button class="tg ${warnOn ? 'sel' : ''}" data-a="warn"><span>⚠ 경고 표시 (갱신·납입 20년↑·CI·보험료)</span><s></s></button>
             <div class="r dz">${ordered ? '<button class="chip" data-a="order-reset">CRM 원래 순서</button>' : ''}<button class="chip" data-a="clr-hl">형광펜 지우기</button><button class="chip" data-a="clr-ed">글자 원래대로</button><button class="chip" data-a="clr-bd">뱃지 지우기</button>${Object.keys(data.warnOff || {}).length ? `<button class="chip" data-a="wo-reset">해제한 경고 ${Object.keys(data.warnOff).length}개 되살리기</button>` : ''}<button class="chip" data-a="clr-all">전부 지우기</button>${rules.length ? `<button class="chip" data-a="clr-rules">모든 고객 형광펜 ${rules.length}개 지우기</button>` : ''}</div>
             <button class="pw" data-a="disable">⏻ 표시 기능 끄기</button>
@@ -1720,6 +1730,7 @@
     if (a === 'toggle') { barOpen = !barOpen; renderBar(); return; }
     if (a === 'more') { moreOpen = !moreOpen; renderBar(); return; }
     if (a === 'bdl-x') { bdlHide = true; renderBar(); return; }
+    if (a.startsWith('pp-')) { ppMode = a.slice(3); try { chrome.storage.local.set({ anno_pp_mode: ppMode }); } catch (x) {} renderBar(); toast('🎨 페인트프로로 보낼 때: ' + ({ ask: '매번 물어보기', with: '표시 포함', plain: '순서만 (표시 빼기)' })[ppMode]); return; }
     if (a === 'ta') { taOpen = true; renderBar(); return; }
     if (a === 'warnleft') { warnLeft(); return; }
     if (a === 'warnside') { warnSide = warnSide === 'R' ? 'L' : 'R'; try { chrome.storage.local.set({ anno_warn_side: warnSide }); } catch (x) {} renderBar(); toast(`⚠ 경고 보험을 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 — '⚠ 경고 상품'을 누르세요`); return; }
@@ -2140,7 +2151,7 @@
       else if (a.startsWith('edit-')) { const i = +a.slice(5); wsEdit = JSON.parse(JSON.stringify(wRules[i])); wsEdit.__i = i; }
       else if (a.startsWith('del-')) { if (wsAsk !== a) { wsAsk = a; renderWS(); return; } wRules.splice(+a.slice(4), 1); saveWRules(); applyAll(); }
       else if (a === 'new') wsEdit = { __new: true, id: 'u' + Date.now().toString(36), on: true, name: '', conds: [{ f: 'name', op: 'has', v: '' }], show: 'line', at: ['name'], text: '', color: 'warn', count: true };
-      else if (a === 'reset') { if (wsAsk !== a) { wsAsk = a; renderWS(); return; } wRules = JSON.parse(JSON.stringify(DEFAULT_WRULES)); wExcl = '자동차보험'; saveWRules(); applyAll(); }
+      else if (a === 'reset') { if (wsAsk !== a) { wsAsk = a; renderWS(); return; } wRules = JSON.parse(JSON.stringify(DEFAULT_WRULES)); wExcl = WEXCL0; saveWRules(); applyAll(); }
       renderWS(); return;
     }
     const r = wsEdit;

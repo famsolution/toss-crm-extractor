@@ -393,8 +393,49 @@
 
   // 바깥 껍데기: 어떤 단계에서 멈춰도 60초 뒤에는 풀고, 어느 단계였는지 알려 준다
   let _ppRunning = 0;
+  // 🖍 표시 도구로 넣은 표시(뱃지·사선·원·형광펜·경고)를 같이 보낼지 — anno_pp_mode: ask · with · plain
+  function _ppMarksMode() {
+    return new Promise(function (res) {
+      try { chrome.storage.local.get(['anno_pp_mode'], function (v) { void chrome.runtime.lastError; res((v && v.anno_pp_mode) || 'ask'); }); } catch (e) { res('ask'); }
+    });
+  }
+  function _ppChooseMarks() {
+    return new Promise(function (resolve) {
+      const dlg = document.createElement('dialog');
+      dlg.style.cssText = 'padding:0;margin:0;border:0;background:transparent;width:100vw;height:100vh;max-width:none;max-height:none;overflow:hidden;pointer-events:auto;';
+      const hostEl = document.createElement('div');
+      hostEl.style.cssText = 'position:fixed; inset:0; z-index:2147483647; pointer-events:auto;';
+      dlg.appendChild(hostEl);
+      const root = hostEl.attachShadow({ mode: 'open' });
+      root.innerHTML = '<style>' + _DLG_CSS + '.a{flex-wrap:wrap}.a .o2{background:#fff;color:#2563EB;border:1px solid #93C5FD}.rm{display:flex;align-items:center;gap:6px;margin:0 0 14px;font-size:13px;color:#475569;cursor:pointer}.rm input{width:15px;height:15px;margin:0}</style>'
+        + '<div class="back"><div class="box"><p class="t">🎨 페인트프로로 보내기</p>'
+        + '<p class="m">표시 도구로 넣은 표시(뱃지·사선·원·형광펜·경고)도 같이 가져갈까요?\n\n「순서만」은 표시를 빼고, 정렬한 순서와 글자 수정만 가져갑니다.</p>'
+        + '<label class="rm"><input type="checkbox"> 다음부터 묻지 않기 (표시 도구 → 더보기에서 바꿀 수 있어요)</label>'
+        + '<div class="a"><button class="c" data-v="">취소</button><button class="o2" data-v="plain">순서만</button><button class="o" data-v="with">표시 포함</button></div></div></div>';
+      let fin = false;
+      const finish = function (v) {
+        if (fin) return; fin = true;
+        const rm = root.querySelector('.rm input');
+        if (v && rm && rm.checked) { try { chrome.storage.local.set({ anno_pp_mode: v }); } catch (e) {} }
+        try { dlg.close(); } catch (e) {} try { dlg.remove(); } catch (e) {} resolve(v || null);
+      };
+      dlg.addEventListener('cancel', function (e) { e.preventDefault(); finish(null); });
+      root.querySelectorAll('button[data-v]').forEach(function (b) { b.addEventListener('click', function () { finish(b.getAttribute('data-v')); }); });
+      (document.body || document.documentElement).appendChild(dlg);
+      try { dlg.showModal(); } catch (e) { try { dlg.show(); } catch (x) {} }
+      setTimeout(function () { const o = root.querySelector('.o'); if (o) o.focus(); }, 0);
+    });
+  }
   async function sendToPaintPro(fab) {
     if (_ppRunning && Date.now() - _ppRunning < 60000) { _ppStatus('🎨 이미 페인트프로로 보내는 중입니다… (' + _ppStep + ')', 2500); return; }
+    let plain = false;
+    if (document.querySelector('[data-tce-bd],[data-tce-strike],[data-tce-warn],[data-tce-hl]')) {
+      let m = await _ppMarksMode();
+      if (m !== 'with' && m !== 'plain') { _ppRunning = Date.now(); try { m = await _ppChooseMarks(); } finally { _ppRunning = 0; } }
+      if (!m) return;   // 취소
+      plain = m === 'plain';
+    }
+    if (plain) { try { document.documentElement.setAttribute('data-sdh-plain', '1'); } catch (e) {} }
     _ppRunning = Date.now(); _ppSet('시작'); _ppBgSilent = false; _ppLog = []; _ppT0 = Date.now(); _pplog('시작 · 주소 ' + location.pathname.replace(/\d+/g, '#'));
     const old = fab.textContent;
     let finished = false;
@@ -405,7 +446,7 @@
     }, 60000);
     try { document.documentElement.setAttribute('data-sdh-capturing', '1'); } catch (e) {}   // 화면 위 번호표 등 확장 표시 숨김
     try { await _sendToPaintPro(fab, old); }
-    finally { finished = true; clearTimeout(watchdog); _ppRunning = 0; try { document.documentElement.removeAttribute('data-sdh-capturing'); } catch (e) {} }
+    finally { finished = true; clearTimeout(watchdog); _ppRunning = 0; try { document.documentElement.removeAttribute('data-sdh-capturing'); document.documentElement.removeAttribute('data-sdh-plain'); } catch (e) {} }
   }
   // 실패 안내 + [확인] 을 누르면 진단 내용을 클립보드에 복사(사용자 클릭이라 복사 가능)
   async function _ppFail(msg) {
