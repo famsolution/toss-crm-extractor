@@ -72,6 +72,29 @@ function _cusHealthToWeb(h, qsAll, prevRaw) {
   return { type: cat, text: `@@JSON_START@@\n${JSON.stringify(state)}\n@@JSON_END@@\n[${cat}]\n` + lines.join('\n\n') };
 }
 
+// 📝 상담이력(확장 '메모') 합치기 — 웹은 새 내용을 위에 쌓는 누적 이력이라 한쪽으로 덮으면 다른 쪽의 새 기록이 사라진다.
+//   한쪽이 다른 쪽을 품고 있으면 긴 쪽, 아니면 웹 이력에 없는 확장 문단을 위에 얹는다.
+function _cusMergeMemo(ext, web) {
+  const a = String(ext || '').trim(), b = String(web || '').trim();
+  if (!a) return b; if (!b) return a;
+  if (b.includes(a)) return b; if (a.includes(b)) return a;
+  const blocks = t => t.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean);
+  const wb = blocks(b), key = x => x.replace(/\s+/g, ' ');
+  const wk = new Set(wb.map(key));
+  const extra = blocks(a).filter(x => !wk.has(key(x)) && !b.includes(x));
+  return extra.length ? extra.join('\n\n') + '\n\n' + b : b;
+}
+// 🩺 건강상태 합치기 — 같은 질문에 둘 다 답이 있으면 웹 답, 한쪽만 있으면 있는 쪽
+function _cusMergeHealth(eh, wh) {
+  const es = (eh && eh.state) || {}, ws = (wh && wh.state) || {};
+  if (_cusHealthEmpty(es)) return wh && !_cusHealthEmpty(ws) ? { cat: wh.cat, state: ws } : (eh || wh);
+  if (_cusHealthEmpty(ws)) return eh;
+  const st = JSON.parse(JSON.stringify(es));
+  const has = v => Array.isArray(v) ? v.some(x => String(x || '').trim()) : (v && typeof v === 'object') ? !!(String(v.value || '').trim() || String(v.etc || '').trim()) : !!String(v || '').trim();
+  Object.keys(ws).forEach(cat => { st[cat] = st[cat] || {}; Object.keys(ws[cat] || {}).forEach(i => { if (has(ws[cat][i]) || !has(st[cat][i])) st[cat][i] = ws[cat][i]; }); });
+  return { cat: (wh && wh.cat) || (eh && eh.cat) || '일반체', state: st };
+}
+
 // 맞춰 볼 내용 (지문) — 같은 고객의 두 쪽이 같으면 같은 글자가 나온다
 function _cusNormExt(c) {
   const o = {}; CUS_FIELDS.forEach(k => { o[k] = k === '다음예약일시' ? _cusDt(c[k]) : String(c[k] == null ? '' : c[k]).trim(); });
@@ -123,7 +146,7 @@ function _cusExtToWeb(c, prev, qsAll) {
     if (_cusMasked(v) && prev && String(prev[k] || '').trim() && !_cusMasked(prev[k])) return;
     out[k] = v;
   });
-  out['상담이력'] = String(c['메모'] || '');
+  out['상담이력'] = prev ? _cusMergeMemo(c['메모'], prev['상담이력']) : String(c['메모'] || '');
   const st = (c.health && c.health.state) || {};
   const prevH = prev ? _cusHealthFromWeb(prev['고지사항_유형'], prev['고지사항_내용']) : null;
   if (prevH && prevH.legacy) { /* 웹의 옛 형식 건강고지는 합칠 수 없으니 그대로 둔다 (웹 저장 규칙과 같음) */ }
@@ -198,10 +221,12 @@ async function _cusRun(opt) {
   const qsAll = got[CUS_KEYS.qs] || {};
   let list = await vaultGet('customers');
   // 웹: 처음·6시간마다·직접 누름 → 전체, 그 외엔 바뀐 것만
-  const full = opt.full || !st.seen || !st.fullAt || Date.now() - st.fullAt > CUS_FULL_MS;
-  const web = full ? await _cusWebAll(ids) : await _cusWebSince(ids, _cusMinus(st.seen, 10));
-  let seen = st.seen || '';
-  web.forEach(d => { const t = String(d['최근수정일'] || ''); if (t > seen) seen = t; });
+  const startedAt = Date.now();
+  const full = opt.full || !st.ranAt || !st.fullAt || startedAt - st.fullAt > CUS_FULL_MS || startedAt - st.ranAt > 6 * 3600 * 1000;
+  // 바뀐 것만 읽을 기준: 지난 실행 5분 전을 'UTC 글자'로 — 웹은 최근수정일을 UTC 로, 확장은 한국 시각(9시간 뒤)으로 남기므로
+  //   UTC 기준으로 잡으면 양쪽 다 빠지지 않는다 (한국 시각 값은 늘 그보다 큼)
+  const sinceUtc = full ? '' : new Date(st.ranAt - 5 * 60000).toISOString().replace('T', ' ').slice(0, 19);
+  const web = full ? await _cusWebAll(ids) : await _cusWebSince(ids, sinceUtc);
   const byId = new Map(web.map(d => [d._id, d]));
   const linkedW = new Set();
   let pushed = 0, pulled = 0, added = 0, created = 0, delW = 0, delE = 0, changed = false;
@@ -246,15 +271,19 @@ async function _cusRun(opt) {
     }
     const nw = _cusSig(_cusNormWeb(d));
     if (ne === nw || (lastE === ne && lastW === nw)) { map[c.id] = { w: wid, he: ne, hw: nw }; continue; }
-    if (!lastE && !lastW) {   // 처음 이은 두 고객 — 빈 칸은 서로 채우고, 둘 다 있으면 나중에 고친 쪽
-      const extNewer = String(c['수정일'] || '').slice(0, 16) >= String(d['최근수정일'] || '').slice(0, 16);
+    const extChanged = lastE !== ne, webChanged = lastW !== nw;
+    // ⚠ 시각으로 어느 쪽이 나중인지 고르지 않는다 — 웹은 최근수정일을 UTC(9시간 이른 값)로, 확장은 한국 시각으로 남겨서
+    //   비교하면 늘 확장이 '나중'이 되어 웹에서 새로 쓴 상담이력을 확장의 옛 내용으로 덮었다.
+    if ((!lastE && !lastW) || (extChanged && webChanged)) {
+      // 처음 이은 고객·양쪽 다 바뀐 고객: 칸마다 합친다 — 빈 칸은 서로 채우고, 둘 다 있으면 웹 값(가려진 값 제외),
+      //   상담이력은 양쪽 기록을 모두 남기고, 건강상태는 질문별로 합친다.
       const fromWeb = _cusWebToExt(d, c), mg = Object.assign({}, c);
-      CUS_FIELDS.concat(['메모']).forEach(k => {
+      CUS_FIELDS.forEach(k => {
         const a = String(c[k] || '').trim(), b = String(fromWeb[k] || '').trim();
-        if (!a || (b && !extNewer && !_cusMasked(b)) || (_cusMasked(a) && b && !_cusMasked(b))) mg[k] = fromWeb[k];
+        if (b && (!a || !_cusMasked(b) || _cusMasked(a))) mg[k] = fromWeb[k];
       });
-      const he = !_cusHealthEmpty(c.health && c.health.state), hw = !_cusHealthEmpty(fromWeb.health && fromWeb.health.state);
-      if ((!he && hw) || (he && hw && !extNewer)) mg.health = fromWeb.health;
+      mg['메모'] = _cusMergeMemo(c['메모'], d['상담이력']);
+      mg.health = _cusMergeHealth(c.health, fromWeb.health);
       mg.wsId = wid;
       const data = _cusExtToWeb(mg, d, qsAll); await _cusWebPut(wid, data);
       const nn = _cusSig(_cusNormExt(mg));
@@ -262,15 +291,13 @@ async function _cusRun(opt) {
       map[c.id] = { w: wid, he: nn, hw: _cusSig(_cusNormWeb(Object.assign({}, d, data))) }; pushed++;
       continue;
     }
-    const extChanged = lastE !== ne, webChanged = lastW !== nw;
-    let pushIt;
-    if (extChanged && !webChanged) pushIt = true;
-    else if (webChanged && !extChanged) pushIt = false;
-    else pushIt = String(c['수정일'] || '').slice(0, 16) > String(d['최근수정일'] || '').slice(0, 16);   // 둘 다 바뀜 → 나중에 고친 쪽
-    if (pushIt) {
+    if (extChanged) {
       const data = _cusExtToWeb(c, d, qsAll);
       await _cusWebPut(wid, data);
-      map[c.id] = { w: wid, he: ne, hw: _cusSig(_cusNormWeb(Object.assign({}, d, data))) }; pushed++;
+      // 웹 이력과 합친 상담이력을 확장에도 똑같이
+      let cc = c;
+      if (String(data['상담이력'] || '') !== String(c['메모'] || '')) { cc = Object.assign({}, c, { '메모': data['상담이력'] }); list[i] = cc; changed = true; }
+      map[c.id] = { w: wid, he: _cusSig(_cusNormExt(cc)), hw: _cusSig(_cusNormWeb(Object.assign({}, d, data))) }; pushed++;
     } else {
       const nc = _cusWebToExt(d, c); const nn = _cusSig(_cusNormExt(nc));
       if (nn !== ne) { list[i] = nc; changed = true; pulled++; }
@@ -309,7 +336,7 @@ async function _cusRun(opt) {
     try { document.dispatchEvent(new Event('custsync-pulled')); } catch (e) {}
   }
   await _cusSet({ [CUS_KEYS.map]: map });
-  await _cusSetState(Object.assign({ seen }, full ? { fullAt: Date.now() } : {}));
+  await _cusSetState(Object.assign({ ranAt: startedAt }, full ? { fullAt: startedAt } : {}));
   const rep = [];
   if (created) rep.push(`웹에 새로 ${created}명`); if (pushed) rep.push(`웹으로 ${pushed}명`); if (pulled) rep.push(`웹에서 ${pulled}명`);
   if (added) rep.push(`웹에서 새로 ${added}명`); if (delW) rep.push(`웹 휴지통 ${delW}명`); if (delE) rep.push(`확장에서 삭제 ${delE}명`);
