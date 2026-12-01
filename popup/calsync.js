@@ -162,7 +162,8 @@ async function _csNaverCal(auth, id) {
   const ASK = '<d:prop><d:current-user-principal/><c:calendar-home-set/></d:prop>';
   let home = '', purl = '';
   // ① 내 정보(principal) 또는 캘린더 모음 주소
-  for (const u of [CS_NAVER + '/.well-known/caldav', CS_NAVER + '/', CS_NAVER + '/principals/users/' + id + '/', CS_NAVER + '/principals/' + id + '/']) {
+  // 네이버 안내 주소: 서버 caldav.calendar.naver.com, 경로 /principals/users/아이디 — 먼저 시도
+  for (const u of [CS_NAVER + '/principals/users/' + id, CS_NAVER + '/principals/users/' + id + '/', CS_NAVER + '/.well-known/caldav', CS_NAVER + '/principals/', CS_NAVER + '/']) {
     const x = await find(u, ASK, '0');
     home = hrefOf(x, 'calendar-home-set'); if (home) break;
     purl = hrefOf(x, 'current-user-principal'); if (purl) break;
