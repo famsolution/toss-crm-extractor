@@ -407,7 +407,7 @@ try {
     d.visibilityState = 'hidden'; d.querySelector = () => null; d.querySelectorAll = () => []; d.getElementById = () => null;
     self.document = d;
   }
-  importScripts('popup/vault.js', 'popup/calsync.js');
+  importScripts('popup/vault.js', 'popup/calsync.js', 'popup/custsync.js');
   if (typeof _gcUserIds !== 'function') {
     // 웹 계정 이름 — popup/gcontacts.js 의 같은 함수에서 화면 의존(로그인 객체)만 뺀 것
     self._gcUserIds = async function () {
@@ -421,14 +421,22 @@ try {
 async function _bgCalSync() {
   try {
     if (typeof csSync !== 'function') return;
-    const o = await csOptions(); if (!o.web && !o.naver) return;
+    const o = await csOptions(), co = await cusOptions(); if (!o.web && !o.naver && !co.on) return;
     if (!vaultIsUnlocked()) await _vRestoreSession();
     if (!vaultIsUnlocked()) return;   // PIN 을 넣은 지 6시간이 지났거나 브라우저를 새로 켬 — 워크스페이스를 열어 PIN 입력하면 다시 시작
-    await csSync({});
+    if (co.on) await cusSync({});
+    if (o.web || o.naver) await csSync({});
   } catch (e) { console.warn('[bg] 캘린더 동기화', e); }
 }
-function _bgCalAlarm() { try { chrome.alarms.get('sdh-calsync', a => { if (!a) chrome.alarms.create('sdh-calsync', { delayInMinutes: 1, periodInMinutes: 3 }); }); } catch (e) {} }
+function _bgCalAlarm() { try { chrome.alarms.get('sdh-calsync', a => { if (!a) chrome.alarms.create('sdh-calsync', { delayInMinutes: 1, periodInMinutes: 1 }); else if (a.periodInMinutes !== 1) { chrome.alarms.clear('sdh-calsync', () => chrome.alarms.create('sdh-calsync', { delayInMinutes: 1, periodInMinutes: 1 })); } }); } catch (e) {} }
 _bgCalAlarm();
 chrome.alarms.onAlarm.addListener(a => { if (a.name === 'sdh-calsync') _bgCalSync(); });
 // PIN 을 넣으면(세션 키가 생기면) 바로 한 번
-try { chrome.storage.onChanged.addListener((ch, area) => { if (area === 'session' && ch.vault_session && ch.vault_session.newValue) setTimeout(_bgCalSync, 4000); }); } catch (e) {}
+let _bgCalT = null;
+try {
+  chrome.storage.onChanged.addListener((ch, area) => {
+    if (area === 'session' && ch.vault_session && ch.vault_session.newValue) { clearTimeout(_bgCalT); _bgCalT = setTimeout(_bgCalSync, 4000); }
+    // 어느 화면에서든 고객·일정을 저장하면 곧바로 웹·네이버로 (실시간에 가깝게)
+    if (area === 'local' && (ch.vault_customers || ch.vault_events)) { clearTimeout(_bgCalT); _bgCalT = setTimeout(_bgCalSync, 2500); }
+  });
+} catch (e) {}

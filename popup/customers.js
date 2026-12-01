@@ -223,7 +223,7 @@ async function _cuLoadTpl() {
   const t = st[CU_TPL_KEY];
   if (t && Array.isArray(t.categories) && t.questions) _cuTpl = t;
 }
-function _cuSaveTpl() { try { chrome.storage.local.set({ [CU_TPL_KEY]: _cuTpl }); } catch (e) {} }
+function _cuSaveTpl() { try { chrome.storage.local.set({ [CU_TPL_KEY]: _cuTpl }); } catch (e) {} _cuShareQs(); }
 
 // 실제 답변이 몇 개인지 (워크스페이스 healthHasAnswers 와 같은 기준)
 function _cuHealthCount(h) {
@@ -240,11 +240,45 @@ function _cuHealthCount(h) {
 
 async function cuLoad() {
   if (!vaultIsUnlocked()) return;
-  try { _cuList = await vaultGet('customers'); }
-  catch (e) { document.getElementById('cuList').innerHTML = '<div class="cred-empty">불러오기 실패: ' + _cuEsc(e.message || e) + '</div>'; return; }
+  try { _cuList = await vaultGet('customers'); _cuSnap(); }
+  catch (e) { const el = document.getElementById('cuList'); if (el) el.innerHTML = '<div class="cred-empty">불러오기 실패: ' + _cuEsc(e.message || e) + '</div>'; return; }
   cuRenderList();
+  _cuShareQs();
 }
-async function _cuPersist() { await vaultPut('customers', _cuList); }
+// 🛟 저장할 때 다른 곳(웹 동기화·다른 창)이 그 사이 바꾼 고객을 옛 내용으로 덮지 않도록
+//   — 불러온 때의 모습(_cuBase)과 비교해 이 화면에서 바꾼 고객만 쓰고, 나머지는 금고의 최신 내용을 그대로 둔다.
+let _cuBase = new Map();
+const _cuSig1 = c => { const x = Object.assign({}, c); delete x._u; return JSON.stringify(x); };
+function _cuSnap() { _cuBase = new Map(_cuList.map(c => [c.id, _cuSig1(c)])); }
+async function _cuPersist() {
+  let fresh = null;
+  try { fresh = await vaultGet('customers'); } catch (e) {}
+  if (fresh) {
+    const mine = new Map(_cuList.map(c => [c.id, c]));
+    const out = [];
+    fresh.forEach(f => {
+      const m = mine.get(f.id);
+      if (!m) { if (!_cuBase.has(f.id)) out.push(f); return; }            // 여기서 지운 게 아니면(새로 들어온 고객) 둔다
+      out.push(_cuBase.get(f.id) !== _cuSig1(m) ? m : f);                  // 여기서 고친 고객만 내 것, 아니면 최신
+      mine.delete(f.id);
+    });
+    mine.forEach(m => out.push(m));                                         // 여기서 새로 만든 고객
+    _cuList = out;
+  }
+  await vaultPut('customers', _cuList);
+  _cuSnap();
+}
+// 👤 웹 동기화(popup/custsync.js)가 건강상태 질문 문구를 쓰도록 공유 — 백그라운드에는 질문 템플릿이 없음
+function _cuShareQs() {
+  try { const qs = {}; (_cuTpl.categories || []).forEach(cat => { qs[cat] = _cuQs(cat).map(_cuQText); }); chrome.storage.local.set({ custsync_qs: qs }); } catch (e) {}
+}
+// 다른 곳에서 고객이 바뀌면(웹에서 받아옴 등) 목록을 새로 읽음 — 입력 중일 때는 건드리지 않음
+try {
+  chrome.storage.onChanged.addListener((ch, area) => {
+    if (area !== 'local' || !ch.vault_customers || _cuEdit || typeof vaultIsUnlocked !== 'function' || !vaultIsUnlocked()) return;
+    clearTimeout(window.__cuReloadT); window.__cuReloadT = setTimeout(() => { if (!_cuEdit) cuLoad(); }, 400);
+  });
+} catch (e) {}
 
 // ── 목록 ──
 function cuRenderList() {

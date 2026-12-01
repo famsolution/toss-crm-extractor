@@ -345,6 +345,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('csWeb').checked = o.web; document.getElementById('csNaver').checked = o.naver; document.getElementById('csHide').checked = o.hideName;
     const w = document.getElementById('csWebSt'), n = document.getElementById('csNaverSt');
     w.textContent = !o.web ? '' : st.webErr ? '⚠ ' + st.webErr : st.webAt ? '✓ ' + t(st.webAt) : '대기 중'; w.className = 'cs-st' + (o.web && st.webErr ? ' err' : '');
+    const co = await cusOptions(), cst = await cusState(), cu = document.getElementById('cusSt');
+    document.getElementById('cusOn').checked = co.on;
+    cu.textContent = !co.on ? '' : cst.err ? '⚠ ' + cst.err : cst.at ? '✓ ' + t(cst.at) + (cst.last && cst.last !== '바뀐 것 없음' ? ' · ' + cst.last : '') + (cst.warn ? ' · ⚠ ' + cst.warn : '') : '대기 중';
+    cu.className = 'cs-st' + (co.on && cst.err ? ' err' : '');
     n.textContent = !o.naver ? '' : st.naverErr ? '⚠ ' + st.naverErr : st.naverAt ? '✓ ' + t(st.naverAt) + (st.naverCalName ? ' · ' + st.naverCalName : '') : '대기 중'; n.className = 'cs-st' + (o.naver && st.naverErr ? ' err' : '');
   };
   const csToggle = async (k, el, msg) => {
@@ -355,7 +359,19 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('csWeb').onchange = e => csToggle('web', e.target, '웹 워크스페이스와 일정을 서로 맞춥니다.\n\n이 PC 의 일정(고객 이름 포함)이 웹 워크스페이스 서버에 저장되고, 웹 캘린더에서도 보이고 고칠 수 있게 됩니다.\n\n켤까요?');
   document.getElementById('csNaver').onchange = e => csToggle('naver', e.target, '네이버 캘린더와 일정을 서로 맞춥니다.\n\n이 PC 의 일정(고객 이름 포함)이 네이버 캘린더에 저장되고, 핸드폰 네이버 캘린더에서도 보입니다.\n(이름을 가리려면 아래 「고객 이름을 가려서」 도 켜세요)\n\n켤까요?');
   document.getElementById('csHide').onchange = e => csToggle('hideName', e.target);
-  document.getElementById('csNow').onclick = async () => { const r = await csSync({ interactive: true }); if (!r) showToast('먼저 동기화할 곳(웹·네이버)을 켜세요'); csRender(); };
+  document.getElementById('cusOn').onchange = async e => {
+    const el = e.target;
+    if (el.checked && !(await showConfirm('PC 고객과 웹 워크스페이스 고객을 서로 맞춥니다.\n\n이 PC 금고의 고객(연락처·주민등록번호·건강상태 포함)이 웹 워크스페이스 서버에 저장되고, 웹에서 고친 고객도 이 PC 로 들어옵니다.\n같은 사람(이름 + 전화·생년월일)은 하나로 합칩니다.\n\n켤까요?', '👤 고객 동기화'))) { el.checked = false; return; }
+    await cusSetOptions({ on: el.checked }); csRender();
+    if (el.checked) { try { await cusSync({ interactive: true, full: true }); } catch (err) { showToast('👤 고객 동기화 실패: ' + (err.message || err)); } csRender(); }
+  };
+  document.addEventListener('custsync-state', csRender);
+  document.getElementById('csNow').onclick = async () => {
+    const r = await csSync({ interactive: true });
+    let c = null; try { c = await cusSync({ interactive: true, full: true }); } catch (err) { showToast('👤 고객 동기화 실패: ' + (err.message || err)); }
+    if (!r && !c) showToast('먼저 동기화할 곳(웹·네이버·고객)을 켜세요');
+    csRender();
+  };
   document.getElementById('csNaverTest').onclick = async () => {
     try { const name = await csNaverTest(); await showAlert(`✅ 네이버 캘린더에 연결되었습니다.\n\n일정을 넣을 캘린더: ${name}`, '🟢 네이버 캘린더'); }
     catch (err) { await showAlert('❌ ' + (err.message || err), '🟢 네이버 캘린더'); }

@@ -57,6 +57,9 @@ zip 을 만들기 전에 이걸 실행하므로, 실패하면 배포가 멈춥�
     Firestore `credentials` 와 양방향으로 맞춘다. ID·비밀번호·생년월일·년월일·비고는 금고 PIN 키로 암호화한 `enc` 로만 올리고
     (평문 칸은 비움), 웹이 PIN 으로 풀 수 있게 `vault_meta/{계정}` 에 salt·iter·check 만 올린다. PIN·평문 비번을 올리지 말 것.
     웹 쪽은 `고객관리/claude/public/js/jmin-credlock.js`.
+  - 👤 고객 동기화(`popup/custsync.js`, 사용자 요청 2026-12-01): 사용자가 설정에서 켠 경우에만 금고 `customers` 를 웹 워크스페이스
+    Firestore `customers`(같은 계정 owner_id)와 양방향으로 맞춘다. 사용자가 주민등록번호·건강상태까지 **그대로** 올리는 것을 골랐다
+    (웹 고객과 같은 칸·같은 형식). 백그라운드(`background.js`)에서도 1분마다·저장 직후 돈다. 고객 칸 외 데이터는 보내지 않는다.
 - 확장 코드에서 `alert`/`confirm`/`prompt` 를 쓰지 마세요. 대신 팝업에서는 `popup/dialog.js` 의
   `showAlert` / `showConfirm` / `showPrompt`, content script 에서는 `content/paint-pro.js` 의
   `pageAlert` / `pageConfirm` 을 씁니다. 전부 Promise 를 돌려주므로 호출 함수가 `async`
