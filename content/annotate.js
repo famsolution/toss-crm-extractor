@@ -842,6 +842,8 @@
       roots().forEach(root => {
         const scan = scanRoot(root);
         const { parsed, keys } = scan;
+        // 보험 칸 순서별 상품명 (보장 표에서 어느 칸이 운전자보험인지 알려고)
+        const nameAt = (() => { for (const pt of parsed) { const r = pt.rows.find(x => /^보험명$/.test(x.p.label.trim())); if (r) return r.p.prod.map(c => ctext(c).trim()); } return []; })();
         if (hideDiff) { if (root === document) scan.parsed = parsed.filter(pt => !pt.t.closest('[role="dialog"]')); const hn = hideDiffCols(scan); if (root === document) hiddenN = hn; scan.parsed = parsed; if (hn) fixSummary(root); }
         parsed.forEach(pt => {
           if (root === document && pt.t.closest('[role="dialog"]')) return;   // 미리보기 표는 따로
@@ -870,8 +872,11 @@
               let yrsTo = null;   // 1차 상담: 갱신형 보험 납입기간을 100세 기준 연수로 바꿔 보여 줌
               let addHit = false; // 비갱신 25년납 이상 추가납
               const chk = /치아/.test(nsp(name));   // 치아보험은 경고 대신 '확인'
+              const isDrv = /운전자/.test(nsp(name));
               wRules.forEach(rule => {
                 if (!rule.on || !(rule.conds || []).length || !rule.conds.every(c => wTest(c, vals))) return;
+                // 🚗 운전자보험에는 갱신형 관련 표시(갱신 밑줄·3배 인상·100세 총액·N년납)를 붙이지 않음
+                if (isDrv && (rule.conds || []).some(c => c.f === 'renew' && c.op === 'has' && /갱신/.test(c.v) && !/비갱신/.test(c.v))) return;
                 let shown = false;
                 (rule.at || []).forEach(f => {
                   const c = cellOf(f); if (!c) return;
@@ -912,6 +917,8 @@
               if (consult) { const pc = cellOf('payYears'), y = yrsTo != null ? yrsTo : yrs; if (pc && y != null && y >= 25) boxQ.push(pc); }
             }
           }
+          // 🚗 운전자보험 보장 금액 — 기준에 못 미치면 그 칸에 '경고' (보장 표)
+          if (warnOn && pt.sec === 'cat') drvCovWarn(pt, keys, nameAt, root);
           // 🩺 실비(실손) 보험은 '매니저 의견' 칸(없으면 '매니저 코멘트')에 몇 세대 실비인지·재가입 시점 (계약일 기준, 화면·이미지에만)
           //   맨 앞은 유지·경고 뱃지를 붙일 자리로 비워 두고 그 뒤에 (뱃지를 붙이면 그 뒤로 이어짐)
           const cmRow = pt.rows.find(x => /매니저\s*의견/.test(x.p.label)) || pt.rows.find(x => /매니저\s*코멘트/.test(x.p.label));
@@ -1003,6 +1010,39 @@
     } finally { setTimeout(() => { applying = false; }, 0); }
     setTimeout(syncWarnCount, 0);
     if (painted.size && document.querySelector('[role="dialog"]')) { setTimeout(scheduleRedraw, 400); setTimeout(scheduleRedraw, 1200); }
+  }
+
+  // 🚗 운전자보험 담보 기준 (만원) — ok(v) 가 거짓이면 경고
+  const DRV_COV = [
+    { re: /^교통사고처리지원금/, ok: v => v >= 20000, why: '2억 이상' },
+    { re: /^벌금\(?대물/, ok: v => v >= 500, why: '500만원 이상' },
+    { re: /^벌금\(?대인/, ok: v => v >= 3000, why: '3,000만원 이상' },
+    { re: /^변호사선임비/, ok: v => v === 500 || v >= 5000, why: '500만원 또는 5,000만원 이상' },
+    { re: /^자동차부상치료비/, ok: v => v === 30 || v === 3000, why: '30만원 또는 3,000만원' }
+  ];
+  function toMan(t) {   // '20,000 만원' · '2억' · '1억 5,000만원' · '300,000원' → 만원
+    t = String(t || '').replace(/\s+/g, '').replace(/,/g, '');
+    if (!/\d/.test(t)) return null;
+    let v = 0, hit = false;
+    const e = t.match(/(\d+(?:\.\d+)?)억/); if (e) { v += +e[1] * 10000; hit = true; }
+    const m = t.replace(/\d+(?:\.\d+)?억/, '').match(/(\d+(?:\.\d+)?)(만원|만|원)?/);
+    if (m) { v += m[2] === '원' ? +m[1] / 10000 : +m[1]; hit = true; }
+    return hit ? v : null;
+  }
+  function drvCovWarn(pt, keys, nameAt, root) {
+    const excl = wWords(wExcl), wo = data.warnOff || {};
+    pt.rows.forEach(({ p }) => {
+      const rule = DRV_COV.find(r => r.re.test(nsp(p.label))); if (!rule) return;
+      p.prod.forEach((c, j) => {
+        const name = nameAt[j] || '', key = keys[j];
+        if (!c || !/운전자/.test(nsp(name)) || excl.some(w => wHas(name, w))) return;
+        if (key && (wo[key + '|*'] || wo[key + '|' + p.label])) return;
+        const v = toMan(ctext(c)); if (v == null || rule.ok(v)) return;   // 비어 있으면(-) 건너뜀
+        const info = warnCells.get(c) || { res: [] };
+        info.res.push('\\d[\\d,.]*'); warnCells.set(c, info);
+        if (root === document && key) warnKeys.add(key);
+      });
+    });
   }
 
   // 클릭한 칸 → 위치 정보
@@ -2307,6 +2347,7 @@
     if (/^잔여보험료$/.test(lab)) {
       const rest = numOf(ctext(cell)) || 0, P = numOf(get(/^월납보험료$/)), renew = get(/^갱신유무$/);
       if (!P || !/갱신/.test(renew) || /비갱신/.test(renew)) return { none: '갱신형 보험만 100세 예상액을 계산합니다' };
+      if (/운전자/.test(nsp(get(/^보험명$/)))) return { none: '운전자보험은 갱신 예상액을 붙이지 않습니다' };
       const ys = (get(/납입기간/, true).match(/(\d+)\s*년/g) || []).map(x => parseInt(x, 10)); const C = ys.length ? Math.max(...ys) : 0;
       const ageM = (document.body.textContent || '').match(/보험\s*나이\s*(\d{1,3})\s*세/); const A = ageM ? +ageM[1] : null;
       const d = get(/^계약일$/).match(/(\d{4})[-.\/](\d{1,2})[-.\/](\d{1,2})/);
