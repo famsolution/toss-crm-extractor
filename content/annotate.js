@@ -2156,14 +2156,60 @@
     const list = el.hasAttribute(HL) ? Array.from(el.children) : [el];
     list.forEach(n => { n.style.outline = on ? '2.5px solid #6366F1' : ''; n.style.outlineOffset = on ? '2px' : ''; n.style.borderRadius = on && n.tagName.toLowerCase() === 'svg' ? '6px' : n.style.borderRadius; });
   }
-  function selRepaint() { if (sel) selOutline(objFind(sel.cell, sel.key), true); }
-  function clearSel() { if (!sel) return; selOutline(objFind(sel.cell, sel.key), false); sel = null; }
+  function selRepaint() { if (sel) { const el = objFind(sel.cell, sel.key); selOutline(el, true); bdSwapShow(el); } }
+  function clearSel() { bdSwapShow(null); if (!sel) return; selOutline(objFind(sel.cell, sel.key), false); sel = null; }
   function selectObj(el, cell, loc) {
     clearSel();
     sel = { cell, loc, key: objKey(el) };
     selRepaint();
-    toast('▣ 선택됨 — Delete·Backspace 또는 오른쪽 클릭으로 삭제 · Esc 로 해제');
+    toast(bdSwapEl ? '▣ 선택됨 — 위 버튼으로 뱃지 바꾸기 · Delete·오른쪽 클릭 삭제 · Esc 해제' : '▣ 선택됨 — Delete·Backspace 또는 오른쪽 클릭으로 삭제 · Esc 로 해제');
   }
+  // 🔁 붙여 둔 뱃지를 누르면 바로 위에 작은 바꾸기 줄 — 유지·경고·확인·주의… 를 누르면 그 자리에서 종류만 바뀜
+  const SWAP_KEYS = ['s-keep', 's-warn', 's-check', 's-care', 'rec', 'note', 'end'];
+  const STD_T = new Set(BADGES.filter(b => !b.txt).map(b => b.t));
+  let bdSwapEl = null;
+  function bdSwapTarget(el) {   // 바꿀 수 있는 뱃지 — 손으로 붙인 상자 뱃지 (글자 금액·세대·재계약은 제외)
+    if (!el || !el.hasAttribute || !el.hasAttribute(BD) || el.getAttribute(BD) === 'auto') return null;
+    const i = Number(el.getAttribute(BD)), b = data.badges[i];
+    if (!b || badgeStyle(b.c).txt || b.byStrike || b.byAdd || b.byRenew || b.byGen || isGenText(b.t)) return null;
+    return { i, b };
+  }
+  function bdSwapShow(el) {
+    const tg = bdSwapTarget(el);
+    if (!tg) { if (bdSwapEl) { bdSwapEl.remove(); bdSwapEl = null; } return; }
+    if (!bdSwapEl || !bdSwapEl.isConnected) {
+      bdSwapEl = document.createElement('div');
+      bdSwapEl.setAttribute('data-tce-ui', '1');
+      bdSwapEl.style.cssText = 'position:fixed;z-index:2147483646;display:flex;gap:4px;align-items:center;padding:5px 6px;background:rgba(255,255,255,.98);border-radius:11px;box-shadow:0 6px 22px rgba(17,24,39,.22),0 0 0 1px rgba(17,24,39,.08);font:700 12px/1 "Pretendard","Toss Product Sans",-apple-system,"Malgun Gothic",sans-serif;';
+      bdSwapEl.addEventListener('pointerdown', ev => { ev.preventDefault(); ev.stopPropagation(); });
+      bdSwapEl.addEventListener('click', ev => {
+        ev.preventDefault(); ev.stopPropagation();
+        const btn = ev.target.closest('[data-k]'); if (!btn || !sel) return;
+        const t2 = bdSwapTarget(objFind(sel.cell, sel.key)); if (!t2) return;
+        if (btn.dataset.k === 'del') { const s0 = sel; deleteObj(s0.key, s0.loc); return; }
+        bdSwap(t2, btn.dataset.k);
+      });
+      document.documentElement.appendChild(bdSwapEl);
+    }
+    bdSwapEl.innerHTML = SWAP_KEYS.map(k => { const st = handLook(k), on = tg.b.c === k; return `<button data-k="${k}" style="all:unset;cursor:pointer;height:24px;padding:0 9px;border-radius:7px;display:flex;align-items:center;background:${st.bg};color:${st.fg};box-shadow:inset 0 0 0 1px ${st.bd}${on ? ',0 0 0 2px #fff,0 0 0 4px #6366F1' : ''};white-space:nowrap">${badgeStyle(k).t}</button>`; }).join('')
+      + '<span style="width:1px;height:18px;background:#E5E7EB;margin:0 2px"></span><button data-k="del" title="삭제 (Delete)" style="all:unset;cursor:pointer;height:24px;padding:0 7px;border-radius:7px;display:flex;align-items:center;color:#B91C1C;background:#FEF2F2">🗑</button>';
+    const r = el.getBoundingClientRect(), w = bdSwapEl.offsetWidth || 360, h = bdSwapEl.offsetHeight || 34;
+    let x = Math.min(Math.max(6, r.left + r.width / 2 - w / 2), innerWidth - w - 6), y = r.top - h - 8;
+    if (y < 6) y = r.bottom + 8;
+    bdSwapEl.style.left = Math.round(x) + 'px'; bdSwapEl.style.top = Math.round(y) + 'px';
+  }
+  async function bdSwap(tg, k) {
+    const b = tg.b; if (b.c === k) return;
+    snapshot();
+    const old = badgeStyle(b.c).t;
+    b.c = k;
+    if (!b.t || b.t === old || STD_T.has(b.t)) b.t = badgeStyle(k).t;   // 직접 쓴 글자면 글자는 그대로, 색만
+    await saveCustomer(); applyAll(); renderBar();
+    selRepaint();
+    toast(`🔁 '${b.t}' 뱃지로 바꿨습니다 (Ctrl+Z 로 되돌리기)`);
+  }
+  window.addEventListener('scroll', () => { if (sel && bdSwapEl) selRepaint(); }, true);
+  window.addEventListener('resize', () => { if (sel && bdSwapEl) selRepaint(); });
   document.addEventListener('keydown', ev => {   // ⌨ 숫자 키 → 도구
     if (!enabled || !cid || !alive() || ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat || !/^[0-9]$/.test(ev.key)) return;
     const t = ev.composedPath ? ev.composedPath()[0] : ev.target;
