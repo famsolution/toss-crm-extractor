@@ -2521,6 +2521,26 @@
   // ⟋ 사선 옆 자동 금액 — 월납보험료: 3배 · 잔여보험료(갱신형): 100세까지 갱신 때마다 올라 최대 3배가 될 때의 예상액
   const numOf = s0 => { const m = String(s0 || '').replace(/,/g, '').match(/\d+(?:\.\d+)?/); return m ? +m[0] : null; };
   const won = n => Math.round(n).toLocaleString('ko-KR') + '원';
+  // 📈 갱신 보험료 계산 — 확장의 '갱신분석'(갱신형 보험료 분석기 analyzer.html)의 computeOne 과 같은 계산
+  //   연령대별 인상률(기본값, 현재 보험료 대비 %): 20대 15 · 30대 20 · 40대 35 · 50대 55 · 60대 75 · 70대 95 · 80대 이상 120
+  //   첫 갱신 = 계약일부터 갱신 주기마다 돌아오는 다음 날짜, 그 뒤 주기마다. 100세까지.
+  const RENEW_PCT = { 20: 15, 30: 20, 40: 35, 50: 55, 60: 75, 70: 95, 80: 120 };
+  function renewCalc(p) {
+    const age = Math.max(1, Math.round(p.age || 45)), base = p.base || 0, cycle = p.cycle || 20;
+    let firstYr;
+    const cd = p.contract ? new Date(String(p.contract) + 'T00:00:00') : null;
+    if (cd && !isNaN(cd)) { const now = new Date(); const nr = new Date(cd); let g = 0; while (nr <= now && g < 200) { nr.setFullYear(nr.getFullYear() + cycle); g++; } firstYr = Math.max(1, Math.ceil((nr - now) / (365.25 * 86400000))); }
+    else firstYr = cycle;
+    const firstRenewalAge = age + Math.min(firstYr, cycle);
+    const hist = []; let total = 0, monthly = base;
+    for (let a = age; a <= 100; a++) {
+      const isR = a === firstRenewalAge || (a > firstRenewalAge && (a - firstRenewalAge) % cycle === 0);
+      if (isR) { const dec = Math.min(80, Math.max(20, Math.floor(a / 10) * 10)); monthly = Math.round(base * (1 + (RENEW_PCT[dec] || 0) / 100)); }
+      total += monthly * 12;
+      hist.push({ age: a, premium: monthly, total, isRenewal: a === age || isR });
+    }
+    return { age, base, total, hist, firstRenewalAge, cycle, firstYr };
+  }
   function strikeValue(cell) {
     const table = cell.closest('table'), tr = cell.closest('tr'); if (!table || !tr) return null;
     const { parsed } = scanRoot(cell.closest('[role="dialog"]') || document);
@@ -2529,22 +2549,36 @@
     const j = row.p.prod.indexOf(cell); if (j < 0) return null;
     const lab = nsp(row.p.label);
     const get = (re, orig) => { const r = pt.rows.find(x => re.test(nsp(x.p.label))); const c = r && r.p.prod[j]; return c ? (orig ? originalText(c) : ctext(c).trim()) : ''; };
-    if (/^월납보험료$|^보험료$/.test(lab)) { const p = numOf(ctext(cell)); return p ? { t: won(p * 3), why: '3배' } : null; }
-    if (/^잔여보험료$/.test(lab)) {
-      const rest = numOf(ctext(cell)) || 0, P = numOf(get(/^월납보험료$/)), renew = get(/^갱신유무$/);
-      if (!P || !/갱신/.test(renew) || /비갱신/.test(renew)) return { none: '갱신형 보험만 100세 예상액을 계산합니다' };
-      if (/운전자/.test(nsp(get(/^보험명$/)))) return { none: '운전자보험은 갱신 예상액을 붙이지 않습니다' };
-      { const nm = get(/^보험명$/), rr = covRen.get(nm); if (rr && rr.silRen && !rr.otherRen && !/실손|실비/.test(nsp(nm))) return { none: '실비 특약만 갱신이라 갱신형으로 보지 않습니다' }; }
+    // 갱신형 보험인지 + 계산에 쓸 값 (갱신 주기 = 납입기간, 보험 나이, 계약일) — 아니면 이유
+    const renewInfo = () => {
+      const P = numOf(get(/^월납보험료$/)), renew = get(/^갱신유무$/), nm = get(/^보험명$/);
+      if (!P || !/갱신/.test(renew) || /비갱신/.test(renew)) return { none: '갱신형 보험만 갱신 예상액을 계산합니다' };
+      if (/운전자/.test(nsp(nm))) return { none: '운전자보험은 갱신 예상액을 붙이지 않습니다' };
+      { const rr = covRen.get(nm); if (rr && rr.silRen && !rr.otherRen && !/실손|실비/.test(nsp(nm))) return { none: '실비 특약만 갱신이라 갱신형으로 보지 않습니다' }; }
       const ys = (get(/납입기간/, true).match(/(\d+)\s*년/g) || []).map(x => parseInt(x, 10)); const C = ys.length ? Math.max(...ys) : 0;
       const ageM = (document.body.textContent || '').match(/보험\s*나이\s*(\d{1,3})\s*세/); const A = ageM ? +ageM[1] : null;
       const d = get(/^계약일$/).match(/(\d{4})[-.\/](\d{1,2})[-.\/](\d{1,2})/);
       if (!C || C >= 60 || A == null) return { none: '갱신 주기(납입기간)나 보험 나이를 읽지 못했습니다' };
-      const el = d ? Math.max(0, (Date.now() - new Date(+d[1], +d[2] - 1, +d[3])) / (365.25 * 864e5)) : 0;
-      const r0 = C - (el % C);   // 지금 갱신 기간이 끝날 때까지 남은 해
-      const L = 100 - (A + r0); if (L <= 0) return { t: won(rest), why: '100세 전 만기' };
-      const n = Math.ceil(L / C); let fut = 0;
-      for (let i = 1; i <= n; i++) fut += 12 * P * Math.min(3, 1 + 2 * i / n) * Math.min(C, L - (i - 1) * C);
-      return { t: won(rest + fut), why: `${C}년마다 갱신 · 100세까지 최대 3배` };
+      return { P, C, A, contract: d ? `${d[1]}-${String(d[2]).padStart(2, '0')}-${String(d[3]).padStart(2, '0')}` : '' };
+    };
+    if (/^월납보험료$|^보험료$/.test(lab)) {
+      const p = numOf(ctext(cell)); if (!p) return null;
+      const ri = renewInfo();
+      if (ri.none) return { t: won(p * 3), why: '3배' };   // 갱신형이 아니면 예전처럼 3배
+      // 📈 갱신형: 갱신 보험료 분석기와 같은 계산 — 100세까지 갱신 때 가장 높은 월 보험료
+      const r = renewCalc({ age: ri.A, base: p, cycle: ri.C, contract: ri.contract });
+      const mx = Math.max(p, ...r.hist.filter(h => h.isRenewal).map(h => h.premium));
+      return { t: won(mx), why: `갱신 시 최대 월 보험료 (현재 ${Math.round(mx / p * 10) / 10}배 · ${ri.C}년 갱신)` };
+    }
+    if (/^잔여보험료$/.test(lab)) {
+      const rest = numOf(ctext(cell)) || 0;
+      const ri = renewInfo(); if (ri.none) return ri;
+      // 📈 잔여보험료 + 앞으로 갱신하며 100세까지 낼 보험료 (갱신 보험료 분석기 '갱신예상안' 기간 합계와 같은 방식)
+      const r = renewCalc({ age: ri.A, base: ri.P, cycle: ri.C, contract: ri.contract });
+      const pts = r.hist.filter(h => h.isRenewal);
+      let fut = 0;
+      for (let k = 1; k < pts.length; k++) { const end = k + 1 < pts.length ? pts[k + 1].age : 100; fut += pts[k].premium * 12 * Math.max(0, end - pts[k].age); }
+      return { t: won(rest + fut), why: `잔여보험료 + 100세까지 갱신 보험료 (${ri.C}년 갱신)` };
     }
     return null;
   }
