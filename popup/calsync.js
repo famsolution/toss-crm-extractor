@@ -426,12 +426,45 @@ async function csSync(opt) {
     try { const cur = (await _csGet(['calsync_lock']))['calsync_lock']; if (cur && cur.by === _csMe) await new Promise(r => chrome.storage.local.remove('calsync_lock', () => r())); } catch (e) {}
   }
 }
+// 🔗 같은 일정 하나로 — 같은 이름(고객 이름, 없으면 제목에서 '[..]·님·상담' 등을 뺀 이름) + 같은 날짜·시각
+//   남길 일정: 다른 곳(웹·네이버)과 더 많이 이어진 것 → 먼저 만든 것. 메모는 합치고 비어 있는 칸은 채움.
+//   뺀 일정은 이 PC 에서 지워지고, 다음 단계(②)에서 그 짝인 웹·네이버 일정도 지워진다.
+function _csPersonOf(e) {
+  const n = String(e.customerName || '').replace(/\s+/g, '');
+  if (n) return n;
+  return String(e.title || '').replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').replace(/님|고객|상담|통화|전화|미팅|방문|예약|\d+\s*차/g, ' ').replace(/[^0-9A-Za-z가-힣]/g, '');
+}
+function _csDedupe(events, map) {
+  const groups = new Map();
+  events.forEach(e => {
+    const who = _csPersonOf(e); if (!who || !e.date) return;
+    const k = who + '|' + e.date + '|' + (e.time || '');
+    (groups.get(k) || groups.set(k, []).get(k)).push(e);
+  });
+  let removed = 0;
+  groups.forEach(list => {
+    if (list.length < 2) return;
+    const links = e => Object.keys((map[e.id] || {})).filter(x => x === 'w' || x === 'n').length;
+    list.sort((a, b) => links(b) - links(a) || (a.created || 0) - (b.created || 0));
+    const keep = list[0];
+    list.slice(1).forEach(d => {
+      ['customerName', 'customerId', 'type', 'time'].forEach(f => { if (!keep[f] && d[f]) keep[f] = d[f]; });
+      const m1 = String(keep.memo || '').trim(), m2 = String(d.memo || '').trim();
+      if (m2 && !m1.includes(m2)) keep.memo = m1 ? m1 + '\n' + m2 : m2;
+      if (d.done) keep.done = true;
+      events.splice(events.indexOf(d), 1); removed++;
+    });
+  });
+  return removed;
+}
 async function _csSyncRun(opt, o, report) {
   {
     const events = await vaultGet('events');
     const map = (await _csGet([CS_KEYS.map]))[CS_KEYS.map] || {};
     const tomb = (((await _csGet(['vault_tomb']))['vault_tomb']) || {}).events || {};
     let changed = false;
+    const dup = _csDedupe(events, map);
+    if (dup) { changed = true; report.push(`같은 일정 ${dup}개 합침`); }
     let webSide = null, wr = null;
     if (o.web) {
       try {

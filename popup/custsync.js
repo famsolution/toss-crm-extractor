@@ -217,6 +217,34 @@ async function cusSync(opt) {
   }
 }
 
+// 🔗 전화번호가 같은 고객은 한 사람으로 합침 — 남길 고객: 웹과 이어진 것 → 칸이 더 많이 찬 것.
+//   빈 칸은 서로 채우고, 상담이력(메모)·건강상태는 합친다. 뺀 고객이 웹과 이어져 있었으면 그 웹 문서는 휴지통으로.
+function _cusDedupe(list) {
+  const fill = c => CUS_FIELDS.filter(k => String(c[k] || '').trim()).length + (c.wsId ? 100 : 0);
+  const groups = new Map();
+  list.forEach(c => {
+    const p = _cusDigits(c['연락처']);
+    if (p.length < 10 || _cusMasked(c['연락처'])) return;
+    (groups.get(p) || groups.set(p, []).get(p)).push(c);
+  });
+  const gone = [];
+  groups.forEach(g => {
+    if (g.length < 2) return;
+    g.sort((a, b) => fill(b) - fill(a));
+    const keep = g[0];
+    g.slice(1).forEach(d => {
+      CUS_FIELDS.forEach(k => { if (!String(keep[k] || '').trim() && String(d[k] || '').trim()) keep[k] = d[k]; });
+      keep['메모'] = _cusMergeMemo(keep['메모'], d['메모']);
+      keep.health = _cusMergeHealth(keep.health, d.health);
+      if (!keep.wsId && d.wsId) keep.wsId = d.wsId;
+      else if (d.wsId && d.wsId !== keep.wsId) gone.push({ id: d.id, wsId: d.wsId });
+      else gone.push({ id: d.id, wsId: '' });
+      list.splice(list.indexOf(d), 1);
+    });
+  });
+  return gone;
+}
+
 async function _cusRun(opt) {
   const { owner, ids } = await _csOwners();
   const st = await cusState();
@@ -224,6 +252,16 @@ async function _cusRun(opt) {
   const map = got[CUS_KEYS.map] || {};
   const qsAll = got[CUS_KEYS.qs] || {};
   let list = await vaultGet('customers');
+  // 같은 전화번호 고객 합치기 (합쳐서 빠진 고객의 웹 문서는 휴지통으로)
+  const merged = _cusDedupe(list);
+  let mergedN = 0;
+  if (merged.length) {
+    const nowD = _cusNow();
+    for (const g of merged) {
+      if (g.wsId) { try { await _cusWebPut(g.wsId, { is_deleted: true, deleted_at: nowD, '최근수정일': nowD }); } catch (e) { if (!/404/.test(e.message)) throw e; } }
+      delete map[g.id]; mergedN++;
+    }
+  }
   // 웹: 처음·6시간마다·직접 누름 → 전체, 그 외엔 바뀐 것만
   const startedAt = Date.now();
   const full = opt.full || !st.ranAt || !st.fullAt || startedAt - st.fullAt > CUS_FULL_MS || startedAt - st.ranAt > 6 * 3600 * 1000;
@@ -233,7 +271,7 @@ async function _cusRun(opt) {
   const web = full ? await _cusWebAll(ids) : await _cusWebSince(ids, sinceUtc);
   const byId = new Map(web.map(d => [d._id, d]));
   const linkedW = new Set();
-  let pushed = 0, pulled = 0, added = 0, created = 0, delW = 0, delE = 0, changed = false;
+  let pushed = 0, pulled = 0, added = 0, created = 0, delW = 0, delE = 0, changed = mergedN > 0;
   const now = _cusNow();
 
   // ① 확장 고객 하나씩
@@ -342,6 +380,7 @@ async function _cusRun(opt) {
   await _cusSet({ [CUS_KEYS.map]: map });
   await _cusSetState(Object.assign({ ranAt: startedAt }, full ? { fullAt: startedAt } : {}));
   const rep = [];
+  if (mergedN) rep.push(`같은 전화번호 ${mergedN}명 합침`);
   if (created) rep.push(`웹에 새로 ${created}명`); if (pushed) rep.push(`웹으로 ${pushed}명`); if (pulled) rep.push(`웹에서 ${pulled}명`);
   if (added) rep.push(`웹에서 새로 ${added}명`); if (delW) rep.push(`웹 휴지통 ${delW}명`); if (delE) rep.push(`확장에서 삭제 ${delE}명`);
   return rep.length ? rep : ['바뀐 것 없음'];
