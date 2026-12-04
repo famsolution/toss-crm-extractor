@@ -47,18 +47,21 @@ function _wsBirthMD(c) {
 
 // 고객에서 나온 달력 항목 — 첫 상담(등록일) · 상담 예약(다음예약일시)
 //   고객마다 '등록 → 상담 일정(종류 상담) → 다음 상담 예약' 을 날짜·시간 순으로 세어 N차 상담으로 표시
+let _wsAllCi = [];   // 등록일 항목까지 (N차 셈용)
 function _wsCustItems() {
   const out = [];
   _wsCusts.forEach(c => {
     const nm = c['고객명'] || '(이름 없음)';
     const rg = String(c['등록일'] || '');
-    if (/^\d{4}-\d{2}-\d{2}/.test(rg)) out.push({ id: 'cr:' + c.id, kind: 'reg', customerId: c.id, customerName: nm, date: rg.slice(0, 10), time: rg.slice(11, 16), type: '상담' });
+    // 등록일은 N차 셈에만 쓰고 달력에는 올리지 않음 — 웹·네이버와 같은 일정만 보이도록 (웹에서 받아 온 고객의 등록일이 '받은 날'이 되어 오늘 가짜 상담으로 보였음)
+    if (/^\d{4}-\d{2}-\d{2}/.test(rg)) out.push({ id: 'cr:' + c.id, kind: 'reg', hidden: true, customerId: c.id, customerName: nm, date: rg.slice(0, 10), time: rg.slice(11, 16), type: '상담' });
     const ap = String(c['다음예약일시'] || '').replace(' ', 'T');
-    if (/^\d{4}-\d{2}-\d{2}/.test(ap)) out.push({ id: 'ca:' + c.id, kind: 'appt', customerId: c.id, customerName: nm, date: ap.slice(0, 10), time: ap.slice(11, 16), type: '상담' });
+    if (/^\d{4}-\d{2}-\d{2}/.test(ap)) out.push({ id: 'ca:' + c.id, kind: 'appt', stage: String(c['상담단계'] || '').trim(), customerId: c.id, customerName: nm, date: ap.slice(0, 10), time: ap.slice(11, 16), type: '상담' });
   });
   const rounds = _wsRounds(out);
-  out.forEach(it => { it.round = rounds[it.id] || 1; it.title = `${it.customerName} ${it.round}차 상담${it.kind === 'appt' ? ' (예약)' : ''}`; });
-  return out;
+  out.forEach(it => { it.round = rounds[it.id] || 1; it.rd = it.stage || `${it.round}차 상담`; it.title = `${it.customerName} ${it.rd}${it.kind === 'appt' ? ' (예약)' : ''}`; });
+  _wsAllCi = out;
+  return out.filter(it => !it.hidden);
 }
 // id → N차 (고객별, 날짜·시간 순)
 function _wsRounds(custItems) {
@@ -83,7 +86,7 @@ function wsRenderCal() {
   _wsEvents.forEach(e => { if (!q || _wsMatch(e, q)) (byDay[e.date] = byDay[e.date] || []).push(e); });
   Object.values(byDay).forEach(l => l.sort((a, b) => String(a.time || '99').localeCompare(String(b.time || '99'))));
   const ci = _wsCustItems();
-  _wsRoundCache = _wsRounds(ci);
+  _wsRoundCache = _wsRounds(_wsAllCi);
   ci.forEach(it => { if (!q || _wsMatch(it, q)) (byDay[it.date] = byDay[it.date] || []).push(it); });
   Object.values(byDay).forEach(l => l.sort((a, b) => String(a.time || '99').localeCompare(String(b.time || '99'))));
   const births = {};
@@ -96,14 +99,14 @@ function wsRenderCal() {
     const cls = ['ws-day', d.getMonth() !== m ? 'out' : '', key === today ? 'today' : '', key === _wsSel ? 'sel' : '', d.getDay() === 0 ? 'sun' : '', d.getDay() === 6 ? 'sat' : ''].join(' ');
     const chips = bs.map(c => `<div class="ws-chip bday" data-cust="${_wsEsc(c.id)}" title="${_wsEsc(c['고객명'])} 생일 — 누르면 고객·건강상태 수정">🎂 ${_wsEsc(c['고객명'])}</div>`).join('') +
       evs.slice(0, 4).map(e => { const t = _wsType(e.type);
-        if (e.kind) return `<div class="ws-chip ${e.kind}" data-cust="${_wsEsc(e.customerId)}" title="${_wsEsc(e.title)} — 누르면 고객 열기">${e.kind === 'appt' ? '📞 ' : ''}${e.time ? `<b>${_wsEsc(e.time)}</b> ` : ''}${_wsEsc(e.customerName)} <span class="ws-rd">${e.round}차 상담</span></div>`;
+        if (e.kind) return `<div class="ws-chip ${e.kind}" data-cust="${_wsEsc(e.customerId)}" title="${_wsEsc(e.title)} — 누르면 고객 열기">${e.kind === 'appt' ? '📞 ' : ''}${e.time ? `<b>${_wsEsc(e.time)}</b> ` : ''}${_wsEsc(e.customerName)} <span class="ws-rd">${_wsEsc(e.rd || e.round + '차 상담')}</span></div>`;
         const rd = e.customerId && e.type === '상담' && _wsRoundCache[e.id] ? ` <span class="ws-rd">${_wsRoundCache[e.id]}차</span>` : '';
         return `<div class="ws-chip${e.done ? ' done' : ''}" data-ev="${e.id}" style="background:${t.bg};color:${t.c}">${e.time ? `<b>${_wsEsc(e.time)}</b> ` : ''}${_wsLinkIn(e.title || e.customerName || e.type, e.customerName, _wsCustOf(e))}${rd}</div>`; }).join('') +
       (evs.length > 4 ? `<div class="ws-more">+${evs.length - 4}개 더</div>` : '');
     html += `<div class="${cls}" data-day="${key}"><div class="ws-dnum">${d.getDate()}</div>${chips}</div>`;
   }
   document.getElementById('calGrid').innerHTML = html;
-  document.getElementById('calLegend').innerHTML = WS_TYPES.map(t => `<span><i style="background:${t.c}"></i>${t.k}</span>`).join('') + '<span>👤 고객 N차 상담(등록일)</span><span>📞 다음 상담 예약</span><span>🎂 고객 생일</span>'+ '<span id="calSyncSt" class="ws-syncst" title="눌러서 캘린더 동기화 설정 열기"></span>';
+  document.getElementById('calLegend').innerHTML = WS_TYPES.map(t => `<span><i style="background:${t.c}"></i>${t.k}</span>`).join('') + '<span>📞 다음 상담 예약</span><span>🎂 고객 생일</span>'+ '<span id="calSyncSt" class="ws-syncst" title="눌러서 캘린더 동기화 설정 열기"></span>';
   wsRenderSyncSt();
 }
 // 👤 일정에 붙은 고객 — 고객 id 가 없으면 이름으로 찾음
@@ -134,7 +137,7 @@ function wsRenderSide() {
   const t = document.getElementById('sideTitle'), box = document.getElementById('sideList');
   let list, head;
   const q = _wsQuery.trim();
-  const ci = _wsCustItems(); _wsRoundCache = _wsRounds(ci);
+  const ci = _wsCustItems(); _wsRoundCache = _wsRounds(_wsAllCi);
   const all = _wsEvents.concat(ci);
   if (q) { list = all.filter(e => _wsMatch(e, q)); head = `🔍 '${q}' 검색 결과 ${list.length}개`; }
   else if (_wsSel) { list = all.filter(e => e.date === _wsSel); head = `${_wsSel.replace(/-/g, '.')} 일정`; }
@@ -150,7 +153,7 @@ function wsRenderSide() {
     <div class="ws-item ws-item-c" data-cust="${_wsEsc(e.customerId)}">
       <div class="ws-item-ck">${e.kind === 'appt' ? '📞' : '👤'}</div>
       <div class="ws-item-b">
-        <div class="ws-item-t">${e.time ? _wsEsc(e.time) + ' ' : ''}${_wsEsc(e.customerName)} <span class="ws-rd">${e.round}차 상담</span>${e.kind === 'appt' ? ' <span class="ws-tag" style="background:#E6F4FF;color:#0B63C4">예약</span>' : ''}</div>
+        <div class="ws-item-t">${e.time ? _wsEsc(e.time) + ' ' : ''}${_wsEsc(e.customerName)} <span class="ws-rd">${_wsEsc(e.rd || e.round + '차 상담')}</span>${e.kind === 'appt' ? ' <span class="ws-tag" style="background:#E6F4FF;color:#0B63C4">예약</span>' : ''}</div>
         <div class="ws-item-s">${_wsEsc(e.date.replace(/-/g, '.'))}${e.time ? ' ' + _wsEsc(e.time) : ''} · 누르면 고객 정보 열기</div>
       </div>
     </div>`;

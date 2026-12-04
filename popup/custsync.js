@@ -172,7 +172,7 @@ function _cusWebToExt(d, cur) {
   else if (!c.health) c.health = { cat: h.cat, state: {} };
   if (h.legacy) c['건강고지_옛형식'] = h.legacy;
   c['수정일'] = String(d['최근수정일'] || '').slice(0, 16) || c['수정일'] || '';
-  if (!c['등록일']) c['등록일'] = String(d.created_at || d['등록일'] || c['수정일'] || '').slice(0, 16);
+  if (!c['등록일'] && (d.created_at || d['등록일'])) c['등록일'] = String(d.created_at || d['등록일']).slice(0, 16);   // 수정일로 채우지 않음 (오늘 등록한 것처럼 보이던 문제)
   c.wsId = d._id;
   return c;
 }
