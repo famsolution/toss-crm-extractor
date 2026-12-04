@@ -333,17 +333,17 @@ chrome.runtime.onMessage.addListener((req, sender, sendResponse) => {
 });
 
 // 🗂 PC 워크스페이스 (workspace.html) — 이미 열려 있으면 그 탭으로, 없으면 새 탭
-async function _bgOpenPcWorkspace() {
-  const url = chrome.runtime.getURL('workspace.html');
+async function _bgOpenPcWorkspace(hash) {
+  const url = chrome.runtime.getURL('workspace.html'), full = url + (hash ? '#' + hash : '');
   try {
     const tabs = await chrome.tabs.query({ url: url + '*' });
-    if (tabs && tabs[0]) { await chrome.tabs.update(tabs[0].id, { active: true }); await chrome.windows.update(tabs[0].windowId, { focused: true }); return; }
+    if (tabs && tabs[0]) { await chrome.tabs.update(tabs[0].id, Object.assign({ active: true }, hash ? { url: full } : {})); await chrome.windows.update(tabs[0].windowId, { focused: true }); return; }
   } catch (e) {}
-  await chrome.tabs.create({ url, active: true });
+  await chrome.tabs.create({ url: full, active: true });
 }
 chrome.runtime.onMessage.addListener((req, sender, sendResponse) => {
   if (!req || req.action !== 'openPcWorkspace') return;
-  _bgOpenPcWorkspace().then(() => sendResponse({ ok: true })).catch(e => sendResponse({ ok: false, error: String(e) }));
+  _bgOpenPcWorkspace(req.hash).then(() => sendResponse({ ok: true })).catch(e => sendResponse({ ok: false, error: String(e) }));
   return true;
 });
 try { chrome.commands.onCommand.addListener(cmd => { if (cmd === 'open-pc-workspace') _bgOpenPcWorkspace(); }); } catch (e) {}
@@ -447,10 +447,17 @@ async function _bgCalSync() {
   try {
     if (typeof csSync !== 'function') return;
     const o = await csOptions(), co = await cusOptions(); if (!o.web && !o.naver && !co.on) return;
-    if (!vaultIsUnlocked()) await _vRestoreSession();
-    if (!vaultIsUnlocked()) return;   // PIN 을 넣은 지 6시간이 지났거나 브라우저를 새로 켬 — 워크스페이스를 열어 PIN 입력하면 다시 시작
-    if (co.on) await cusSync({});
-    if (o.web || o.naver) await csSync({});
+    if (!vaultIsUnlocked()) await _vRestoreBg();   // 화면이 잠겼어도 이번 브라우저 세션에 PIN 을 넣었으면 계속
+    if (!vaultIsUnlocked()) return;   // 크롬을 새로 켠 뒤 아직 PIN 을 안 넣음 — 워크스페이스에서 PIN 입력하면 다시 시작
+    const r1 = co.on ? await cusSync({}) : null;
+    const r2 = (o.web || o.naver) ? await csSync({}) : null;
+    // 화면이 잠긴 동안 들어온 변경 기록 (PIN 을 넣으면 워크스페이스가 알려 줌) — 개수 문구만, 개인정보 없음
+    const real = x => (x || []).filter(t => t && !/바뀐 것 없음|변경 없음/.test(t));
+    if (real(r1).length || real(r2).length) {
+      const st = await chrome.storage.local.get(['sync_bglog']);
+      const log = (st.sync_bglog || []).concat([{ at: Date.now(), cust: real(r1), cal: real(r2) }]).slice(-30);
+      await chrome.storage.local.set({ sync_bglog: log });
+    }
   } catch (e) { console.warn('[bg] 캘린더 동기화', e); }
 }
 function _bgCalAlarm() { try { chrome.alarms.get('sdh-calsync', a => { if (!a) chrome.alarms.create('sdh-calsync', { delayInMinutes: 1, periodInMinutes: 1 }); else if (a.periodInMinutes !== 1) { chrome.alarms.clear('sdh-calsync', () => chrome.alarms.create('sdh-calsync', { delayInMinutes: 1, periodInMinutes: 1 })); } }); } catch (e) {} }
@@ -460,7 +467,7 @@ chrome.alarms.onAlarm.addListener(a => { if (a.name === 'sdh-calsync') _bgCalSyn
 let _bgCalT = null;
 try {
   chrome.storage.onChanged.addListener((ch, area) => {
-    if (area === 'session' && ch.vault_session && ch.vault_session.newValue) { clearTimeout(_bgCalT); _bgCalT = setTimeout(_bgCalSync, 4000); }
+    if (area === 'session' && ((ch.vault_session && ch.vault_session.newValue) || (ch.vault_bgkey && ch.vault_bgkey.newValue))) { clearTimeout(_bgCalT); _bgCalT = setTimeout(_bgCalSync, 4000); }
     // 어느 화면에서든 고객·일정을 저장하면 곧바로 웹·네이버로 (실시간에 가깝게)
     if (area === 'local' && (ch.vault_customers || ch.vault_events)) { clearTimeout(_bgCalT); _bgCalT = setTimeout(_bgCalSync, 2500); }
   });

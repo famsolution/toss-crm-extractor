@@ -936,6 +936,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('cuBigBtn')?.addEventListener('click', cuOpenBigView);
   document.getElementById('cuSoloBtn')?.addEventListener('click', cuOpenSolo);
   document.getElementById('wsOpenBtn')?.addEventListener('click', () => { try { chrome.runtime.sendMessage({ action: 'openPcWorkspace' }, () => { void chrome.runtime.lastError; }); } catch (e) {} });
+  document.getElementById('syncSetBtn')?.addEventListener('click', () => { try { chrome.runtime.sendMessage({ action: 'openPcWorkspace', hash: 'sync' }, () => { void chrome.runtime.lastError; }); } catch (e) {} });
   document.getElementById('cuFromPageBtn')?.addEventListener('click', () => cuRegisterFromPage('pc'));
   document.getElementById('cuFromPageWsBtn')?.addEventListener('click', () => cuRegisterFromPage('ws'));
   document.getElementById('cuFromPageBothBtn')?.addEventListener('click', () => cuRegisterFromPage('both'));

@@ -438,8 +438,19 @@ document.addEventListener('DOMContentLoaded', async () => {
   csRender();
   document.getElementById('setGcGuide').onclick = () => gcOpenGuide();
 
-  document.addEventListener('vault-unlocked', () => {
+  document.addEventListener('vault-unlocked', async () => {
     wsLoad();
+    // 🔄 잠겨 있는 동안 백그라운드가 맞춘 내역 알려 주기 + 지금 한 번 더 맞추기
+    try {
+      const log = (await new Promise(r => chrome.storage.local.get(['sync_bglog'], x => r(x || {})))).sync_bglog || [];
+      if (log.length) {
+        const parts = []; log.forEach(x => (x.cust || []).concat(x.cal || []).forEach(t => parts.push(t)));
+        chrome.storage.local.remove('sync_bglog');
+        syncBanner(`🔄 잠겨 있는 동안 동기화된 내역 (${log.length}번): ` + parts.slice(-8).join(' · '), 'ok');
+        setTimeout(() => syncBanner(), 20000);
+      }
+    } catch (e) {}
+    setTimeout(async () => { try { await cusSync({}); } catch (e) {} try { await csSync({}); } catch (e) {} wsLoad(); }, 1500);
     const active = document.querySelector('.ws-view.active');
     if (active && active.id === 'view-cust') { const f = document.getElementById('cuFrame'); f.src = ''; wsEnsureFrame(); }
   });
@@ -448,6 +459,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   try { chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && (ch.vault_customers || ch.vault_events)) wsLoad(); }); } catch (e) {}
 
   const v = (location.hash || '').slice(1);
-  wsShowView(['cal', 'cust', 'set'].includes(v) ? v : 'cal');
+  wsShowView(['cal', 'cust', 'set'].includes(v) ? v : v === 'sync' ? 'set' : 'cal');
+  // 🔄 팝업의 [🔄 동기화] 로 왔으면 동기화 카드로 바로 내려가 반짝 표시
+  const goSync = () => { const c = document.getElementById('csCard'); if (!c) return; c.scrollIntoView({ behavior: 'smooth', block: 'start' }); c.style.transition = 'box-shadow .3s'; c.style.boxShadow = '0 0 0 3px #3182F6'; setTimeout(() => { c.style.boxShadow = ''; }, 2500); };
+  if (v === 'sync') setTimeout(goSync, 300);
+  window.addEventListener('hashchange', () => { if (location.hash === '#sync') { wsShowView('set'); setTimeout(goSync, 200); } });
   if (vaultIsUnlocked()) wsLoad();
 });

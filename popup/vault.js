@@ -14,6 +14,10 @@
 
 const VAULT_META_KEY = 'vault_meta';
 const VAULT_SESSION_KEY = 'vault_session';
+// 🔄 백그라운드 동기화용 키 — 화면이 6시간 뒤 잠기거나 직접 잠가도 브라우저를 닫기 전까지는 백그라운드(background.js)만
+//   이 키로 웹·네이버와 동기화를 계속한다 (chrome.storage.session = 메모리, 디스크 X, 브라우저 닫으면 사라짐).
+//   화면에서 금고를 보려면 여전히 PIN 이 필요하다. PIN 변경·초기화 때 지운다.
+const VAULT_BG_KEY = 'vault_bgkey';
 const VAULT_ITER = 310000;
 const VAULT_IDLE_MS = 6 * 60 * 60 * 1000;   // PIN 유효 시간: 입력한 때부터 6시간 (연장 없음)
 
@@ -65,10 +69,22 @@ async function _vRememberSession(fresh) {
     const raw = await crypto.subtle.exportKey('raw', key);
     if (_vaultKey !== key) return;   // 그 사이 잠겼으면 세션 키를 되살리지 않는다
     if (fresh || !_vaultExp) _vaultExp = Date.now() + VAULT_IDLE_MS;
-    await _vStoreSet('session', { [VAULT_SESSION_KEY]: { k: _vb64.enc(raw), exp: _vaultExp } });
+    await _vStoreSet('session', { [VAULT_SESSION_KEY]: { k: _vb64.enc(raw), exp: _vaultExp }, [VAULT_BG_KEY]: { k: _vb64.enc(raw) } });
   } catch (e) { /* session 저장소가 없으면 팝업을 열 때마다 PIN 을 묻는다 */ }
 }
 
+// 백그라운드 전용: 화면이 잠겼어도 이번 브라우저 세션에 PIN 을 한 번 넣었으면 그 키로 동기화
+async function _vRestoreBg() {
+  try {
+    const s = (await _vStoreGet('session', [VAULT_BG_KEY]))[VAULT_BG_KEY];
+    if (!s || !s.k) return false;
+    _vaultKey = await crypto.subtle.importKey('raw', _vb64.dec(s.k), { name: 'AES-GCM' }, true, ['encrypt', 'decrypt']);
+    const m = (await _vStoreGet('local', [VAULT_META_KEY]))[VAULT_META_KEY];   // PIN 이 바뀌었으면 옛 키는 버림
+    if (!m || (await _vDecrypt(_vaultKey, m.check).catch(() => '')) !== 'ok') { _vaultKey = null; await _vStoreRemove('session', [VAULT_BG_KEY]); return false; }
+    _vaultExp = 0;   // 백그라운드에서는 시간 잠금을 쓰지 않음
+    return true;
+  } catch (e) { _vaultKey = null; return false; }
+}
 // 6시간 안에 잠금 해제했던 키가 남아 있으면 그대로 쓴다
 async function _vRestoreSession() {
   try {
@@ -215,6 +231,7 @@ async function vaultSetCardPreview(on) {
 async function vaultReset(names) {
   await _vStoreRemove('local', [VAULT_META_KEY, CARD_CACHE_KEY, CARD_DEVKEY_KEY].concat(names.map(n => 'vault_' + n)));
   await vaultLock();
+  await _vStoreRemove('session', [VAULT_BG_KEY]);
 }
 
 // ── 📥 잠긴 상태에서도 저장 — '받은편지함' (공개키 암호화) ──
@@ -440,6 +457,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 // 창을 오래 열어 둔 경우(고객관리 팝업 창·크게 보기)에도 6시간이 지나면 잠근다
 setInterval(() => {
+  if (typeof window === 'undefined') return;   // 백그라운드(서비스 워커)는 화면 잠금과 상관없이 동기화
   if (_vaultKey && _vaultExp && Date.now() > _vaultExp && typeof vaultLockAndShowGates === 'function') {
     vaultLockAndShowGates();
     try { showToast('🔒 PIN 을 넣은 지 6시간이 지나 잠갔습니다 — PIN 을 다시 입력하세요'); } catch (e) {}
