@@ -2591,11 +2591,23 @@
     else {
       data.strikes.push({ sec: loc.sec, row: loc.row, col: loc.col });
       const v = cell ? strikeValue(cell) : null;
-      if (v && v.t) { data.badges.push({ sec: loc.sec, row: loc.row, col: loc.col, pos: 'a', c: 't-red', t: v.t, byStrike: 1 }); msg = ` · 옆에 ${v.t} (${v.why}) — 두 번 누르면 고치기·색 바꾸기`; }
-      else if (v && v.none) msg = ' · ' + v.none;
+      if (v && v.t) {
+        data.badges.push({ sec: loc.sec, row: loc.row, col: loc.col, pos: 'a', c: 't-red', t: v.t, byStrike: 1 }); msg = ` · 옆에 ${v.t} (${v.why}) — 두 번 누르면 고치기·색 바꾸기`;
+        if (v.why === '3배') { var editIdx = data.badges.length - 1; msg = ` · 옆에 ${v.t} (3배) — 바로 고쳐 쓸 수 있어요`; }   // 갱신형이 아니면 3배는 참고값 — 바로 고치기 창
+      }
+      else if (cell) {   // 자동 계산할 값이 없으면(갱신형 아님 등) 칸의 금액을 넣어 두고 바로 고치기 창 — 원하는 값으로 바꿔 쓰기
+        const n = numOf(ctext(cell));
+        data.badges.push({ sec: loc.sec, row: loc.row, col: loc.col, pos: 'a', c: 't-red', t: n ? won(n) : '금액', byStrike: 1 });
+        var editIdx = data.badges.length - 1;
+        msg = ' · 옆에 들어갈 값을 입력하세요' + (v && v.none ? ` (${v.none})` : '');
+      }
     }
     await saveCustomer(); applyAll();
     toast(i >= 0 ? '⟋ 사선을 지웠습니다' : '⟋ 사선을 그었습니다' + msg);
+    if (typeof editIdx === 'number') setTimeout(() => {
+      const el = document.querySelector('[' + BD + '="' + editIdx + '"]'); if (!el) return;
+      const r = el.getBoundingClientRect(); openPop(r.left + r.width / 2, r.bottom, { kind: 'badge', idx: editIdx });
+    }, 120);
   }
   async function addBadge(cell, loc, clientX) {
     snapshot();
