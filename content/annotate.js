@@ -702,7 +702,7 @@
     if (auto && b.aid) el.setAttribute('data-tce-aid', b.aid);
     if (b.vdKey) { el.setAttribute('data-tce-vdk', b.vdKey); el.style.pointerEvents = 'none'; el.style.cursor = 'pointer'; }
     if (auto) { (cell.__autoBd || (cell.__autoBd = [])).push({ el, h, fs: parseFloat(el.style.fontSize) || 12, pos: b.aid && (data.autoPos || {})[b.aid] }); autoCells.add(cell); return; }   // 자동 뱃지는 칸별로 모아서 한 줄에 맞춤
-    if (st.txt && b.pos !== 'r' && w > W - slot.a - 2) {   // 금액 글자가 칸에 안 들어가면 줄여서 맞춤, 그래도 안 되면 글자 아래 줄로
+    if (st.txt && b.pos !== 'r' && b.pos !== 'b' && w > W - slot.a - 2) {   // 금액 글자가 칸에 안 들어가면 줄여서 맞춤, 그래도 안 되면 글자 아래 줄로
       const room = W - slot.a - 2, fs0 = parseFloat(el.style.fontSize) || 14, fs = fs0 * room / w;
       if (fs >= 10.5) el.style.fontSize = fs.toFixed(1) + 'px';
       else {
@@ -712,10 +712,19 @@
       }
     }
     const w2 = el.offsetWidth;
+    if (b.pos === 'b') {   // 사선 옆 금액 바로 아래 (예: [12만원 절약]) — 그 칸의 위 값은 위쪽으로 올림
+      const up = Array.prototype.filter.call(cell.querySelectorAll('[' + BD + ']'), e => e !== el && e.__pos === 'a');
+      const lft = up.length ? parseFloat(up[0].style.left) || slot.a : slot.a;
+      up.forEach(e => { e.style.top = '1px'; e.style.transform = 'none'; });
+      el.style.fontSize = Math.max(10.5, (parseFloat(el.style.fontSize) || 14) * 0.86).toFixed(1) + 'px';
+      el.style.top = 'auto'; el.style.bottom = '1px'; el.style.transform = 'none';
+      el.style.left = Math.round(Math.max(2, Math.min(W - el.offsetWidth - 2, lft))) + 'px';
+      return;
+    }
     if (b.pos === 'r') { left = slot.r - w2; slot.r = left - 4; }
     else if (b.pos === 'l') { slot.l = slot.l || 4; left = slot.l; slot.l = left + w2 + 4; if (b.vdKey) slot.a = Math.max(slot.a, slot.l + 2); }   // 왼쪽 판정 뱃지 뒤로 다른 뱃지가 이어지게
     else if (b.pos === 'c') { slot.c = slot.c || 0; left = (W - w2) / 2 + slot.c; slot.c += w2 + 4; }
-    else { left = slot.a; slot.a = left + w2 + 4; }
+    else { left = slot.a; slot.a = left + w2 + 4; el.__pos = 'a'; }
     el.style.left = Math.round(Math.max(2, Math.min(W - w2 - 2, left))) + 'px';
   }
   // 자동 뱃지 한 줄 맞춤 — 글자(+'경고') 뒤 남은 자리에 모두 들어가게 크기를 함께 줄인다 (아래로 내려가지 않음)
@@ -2543,7 +2552,7 @@
   }
   function strikeValue(cell) {
     const table = cell.closest('table'), tr = cell.closest('tr'); if (!table || !tr) return null;
-    const { parsed } = scanRoot(cell.closest('[role="dialog"]') || document);
+    const { parsed, keys } = scanRoot(cell.closest('[role="dialog"]') || document);
     const pt = parsed.find(x => x.t === table); if (!pt) return null;
     const row = pt.rows.find(x => x.tr === tr); if (!row) return null;
     const j = row.p.prod.indexOf(cell); if (j < 0) return null;
@@ -2564,7 +2573,10 @@
     if (/^월납보험료$|^보험료$/.test(lab)) {
       const p = numOf(ctext(cell)); if (!p) return null;
       const ri = renewInfo();
-      if (ri.none) return { t: won(p * 3), why: '3배' };   // 갱신형이 아니면 예전처럼 3배
+      if (ri.none) {   // 비갱신: 지금 보험료보다 20,000~21,000원 낮은 값 (10원 단위)
+        const cut = 20000 + Math.floor(Math.random() * 101) * 10;
+        return { t: won(Math.max(0, p - cut)), why: `비갱신 · ${cut.toLocaleString('ko-KR')}원 낮춘 값` };
+      }
       // 📈 갱신형: 갱신 보험료 분석기와 같은 계산 — 100세까지 갱신 때 가장 높은 월 보험료
       const r = renewCalc({ age: ri.A, base: p, cycle: ri.C, contract: ri.contract });
       const mx = Math.max(p, ...r.hist.filter(h => h.isRenewal).map(h => h.premium));
@@ -2572,7 +2584,14 @@
     }
     if (/^잔여보험료$/.test(lab)) {
       const rest = numOf(ctext(cell)) || 0;
-      const ri = renewInfo(); if (ri.none) return ri;
+      const ri = renewInfo();
+      if (ri.none) {   // 비갱신: 월 보험료(사선 옆에 넣은 값이 있으면 그 값)로 20년납 했을 때 총액 + 지금 잔여보험료와의 차액
+        const P = numOf(get(/^월납보험료$/)); if (!P) return ri;
+        const key = keys[j], prRow = pt.rows.find(x => /^월납보험료$/.test(nsp(x.p.label)));
+        const sb = prRow && data.badges.find(b => b.byStrike && !b.sub && b.col === key && b.sec === pt.sec && b.row === prRow.p.label);
+        const pv = (sb && numOf(sb.t)) || P, v20 = pv * 12 * 20, save = rest - v20;
+        return { t: won(v20), why: `월 ${won(pv)} × 20년납`, sub: save > 0 ? `[${won(save)} 절약]` : save < 0 ? `[${won(-save)} 더 냄]` : '' };
+      }
       // 📈 잔여보험료 + 앞으로 갱신하며 100세까지 낼 보험료 (갱신 보험료 분석기 '갱신예상안' 기간 합계와 같은 방식)
       const r = renewCalc({ age: ri.A, base: ri.P, cycle: ri.C, contract: ri.contract });
       const pts = r.hist.filter(h => h.isRenewal);
@@ -2593,7 +2612,7 @@
       const v = cell ? strikeValue(cell) : null;
       if (v && v.t) {
         data.badges.push({ sec: loc.sec, row: loc.row, col: loc.col, pos: 'a', c: 't-red', t: v.t, byStrike: 1 }); msg = ` · 옆에 ${v.t} (${v.why}) — 두 번 누르면 고치기·색 바꾸기`;
-        if (v.why === '3배') { var editIdx = data.badges.length - 1; msg = ` · 옆에 ${v.t} (3배) — 바로 고쳐 쓸 수 있어요`; }   // 갱신형이 아니면 3배는 참고값 — 바로 고치기 창
+        if (v.sub) { data.badges.push({ sec: loc.sec, row: loc.row, col: loc.col, pos: 'b', c: 't-red', t: v.sub, byStrike: 1, sub: 1 }); msg += ' · 아래 ' + v.sub; }
       }
       else if (cell) {   // 자동 계산할 값이 없으면(갱신형 아님 등) 칸의 금액을 넣어 두고 바로 고치기 창 — 원하는 값으로 바꿔 쓰기
         const n = numOf(ctext(cell));
