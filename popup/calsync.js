@@ -225,17 +225,21 @@ async function _csNaverCal(auth, id) {
   // ② 캘린더 모음에서 일정 캘린더 고르기 (못 찾았으면 흔한 주소로)
   const homes = home ? [home] : [CS_NAVER + '/caldav/' + id + '/calendar/', CS_NAVER + '/calendars/' + id + '/', CS_NAVER + '/caldav/' + id + '/'];
   for (const h of homes) {
-    const x = await find(h, '<d:prop><d:resourcetype/><d:displayname/><c:supported-calendar-component-set/></d:prop>', '1');
+    const x = await find(h, '<d:prop><d:resourcetype/><d:displayname/><c:supported-calendar-component-set/><d:current-user-privilege-set/></d:prop>', '1');
     if (!x) continue;
     const cals = _xq(x.doc, 'response').map(rr => {
       const href = (_xq(rr, 'href')[0] || {}).textContent || '';
       const isCal = _xq(rr, 'calendar').length > 0;
       const comps = _xq(rr, 'comp').map(c => c.getAttribute('name'));
       const name = ((_xq(rr, 'displayname')[0] || {}).textContent || '').trim();
-      return { href: _abs(x.base, href.trim()), isCal, ev: !comps.length || comps.includes('VEVENT'), name };
+      // 쓸 수 있는 캘린더인지 (공휴일·구독 캘린더는 읽기 전용) — 권한 정보가 없으면 쓸 수 있다고 봄
+      const privs = _xq(rr, 'privilege').map(p => Array.prototype.map.call(p.getElementsByTagName('*'), e => e.localName).join(',')).join(',');
+      const canWrite = !_xq(rr, 'current-user-privilege-set').length || /\b(write|write-content|all|bind)\b/.test(privs);
+      return { href: _abs(x.base, href.trim()), isCal, ev: !comps.length || comps.includes('VEVENT'), name, canWrite };
     }).filter(c => c.isCal && c.ev);
     if (!cals.length) continue;
-    const pick = cals.find(c => /내\s*캘린더|기본/.test(c.name)) || cals[0];
+    const okW = cals.filter(c => c.canWrite), pool = okW.length ? okW : cals;
+    const pick = pool.find(c => /내\s*캘린더|기본/.test(c.name)) || pool.find(c => !/공휴일|기념일|휴일|구독|holiday/i.test(c.name)) || pool[0];
     await _csSetState({ naverCal: pick.href, naverCalName: pick.name });
     return pick.href;
   }
@@ -302,15 +306,19 @@ async function _csNaverList(cal, auth) {
   }).filter(Boolean);
 }
 async function _csNaverPut(cal, auth, e, link, opt) {
-  const href = (link && link.n) || (cal.replace(/\/?$/, '/') + encodeURIComponent('sdh-' + e.id) + '.ics');
+  // 파일 이름은 영문·숫자·- 만 (네이버가 ':' 같은 글자가 든 이름을 거부함, 예: sdh-w:… → 403)
+  const href = (link && link.n) || (cal.replace(/\/?$/, '/') + 'sdh-' + String(e.id).replace(/[^A-Za-z0-9-]/g, '-') + '.ics');
   const h = { 'Content-Type': 'text/calendar; charset=utf-8' };
   if (link && link.n && link.ne) h['If-Match'] = link.ne; else if (!(link && link.n)) h['If-None-Match'] = '*';
-  let r = await _dav(href, 'PUT', auth, _csToIcs(e, opt), h);
+  let r = await _davRaw(href, 'PUT', auth, _csToIcs(e, opt), h);
+  if (r.status === 403 && h['If-None-Match']) { delete h['If-None-Match']; r = await _davRaw(href, 'PUT', auth, _csToIcs(e, opt), h); }   // 조건부 생성을 막는 서버
+  if (r.status === 401) throw new Error('네이버 로그인 실패(401) — 아이디와 애플리케이션 비밀번호를 확인하세요');
+  if (r.status === 403) { await _csSetState({ naverCal: '' }); throw new Error(`네이버가 '${(await csState()).naverCalName || '선택된'}' 캘린더에 쓰기를 거부했습니다(403) — 다음 동기화 때 쓸 수 있는 캘린더를 다시 찾습니다`); }
   if (r.status === 412) { delete h['If-Match']; delete h['If-None-Match']; r = await _dav(href, 'PUT', auth, _csToIcs(e, opt), h); }   // 서버 쪽이 바뀌었으면 덮어씀(이쪽이 더 새 것일 때만 여기로 옴)
   if (!r.ok) throw new Error('네이버에 일정 저장 실패 (' + r.status + ')');
   return { href, etag: r.headers.get('ETag') || '' };
 }
-async function _csNaverDel(href, auth) { const r = await _dav(href, 'DELETE', auth); if (!r.ok && r.status !== 404) throw new Error('네이버 일정 삭제 실패 (' + r.status + ')'); }
+async function _csNaverDel(href, auth) { const r = await _davRaw(href, 'DELETE', auth); if (r.status === 401) throw new Error('네이버 로그인 실패(401)'); if (!r.ok && r.status !== 404) throw new Error('네이버 일정 삭제 실패 (' + r.status + ')'); }
 // 연결 확인 (설정 화면 [연결 확인])
 async function csNaverTest() {
   const c = await _csNaverCred(); if (!c) throw new Error(`🔑 비번에 보험사 이름 '${CS_NAVER_LABEL}' 로 네이버 아이디와 애플리케이션 비밀번호를 먼저 저장하세요`);
