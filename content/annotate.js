@@ -700,6 +700,7 @@
     if (b.byGen && cell.__bdReserve) { if (!Array.prototype.some.call(cell.querySelectorAll('[' + BD + ']'), e => e !== el && e.getAttribute(BD) !== 'auto')) slot.a += cell.__bdReserve; cell.__bdReserve = 0; }   // 유지·경고 뱃지 자리 비워 둠
     let left;
     if (auto && b.aid) el.setAttribute('data-tce-aid', b.aid);
+    if (b.vdKey) { el.setAttribute('data-tce-vdk', b.vdKey); el.style.pointerEvents = 'none'; el.style.cursor = 'pointer'; }
     if (auto) { (cell.__autoBd || (cell.__autoBd = [])).push({ el, h, fs: parseFloat(el.style.fontSize) || 12, pos: b.aid && (data.autoPos || {})[b.aid] }); autoCells.add(cell); return; }   // 자동 뱃지는 칸별로 모아서 한 줄에 맞춤
     if (st.txt && b.pos !== 'r' && w > W - slot.a - 2) {   // 금액 글자가 칸에 안 들어가면 줄여서 맞춤, 그래도 안 되면 글자 아래 줄로
       const room = W - slot.a - 2, fs0 = parseFloat(el.style.fontSize) || 14, fs = fs0 * room / w;
@@ -712,7 +713,7 @@
     }
     const w2 = el.offsetWidth;
     if (b.pos === 'r') { left = slot.r - w2; slot.r = left - 4; }
-    else if (b.pos === 'l') { slot.l = slot.l || 4; left = slot.l; slot.l = left + w2 + 4; }
+    else if (b.pos === 'l') { slot.l = slot.l || 4; left = slot.l; slot.l = left + w2 + 4; if (b.vdKey) slot.a = Math.max(slot.a, slot.l + 2); }   // 왼쪽 판정 뱃지 뒤로 다른 뱃지가 이어지게
     else if (b.pos === 'c') { slot.c = slot.c || 0; left = (W - w2) / 2 + slot.c; slot.c += w2 + 4; }
     else { left = slot.a; slot.a = left + w2 + 4; }
     el.style.left = Math.round(Math.max(2, Math.min(W - w2 - 2, left))) + 'px';
@@ -948,6 +949,13 @@
           //   맨 앞은 유지·경고 뱃지를 붙일 자리로 비워 두고 그 뒤에 (뱃지를 붙이면 그 뒤로 이어짐)
           const cmRow = pt.rows.find(x => /매니저\s*의견/.test(x.p.label)) || pt.rows.find(x => /매니저\s*코멘트/.test(x.p.label));
           const coRow = pt.rows.find(x => /매니저\s*코멘트/.test(x.p.label)) || cmRow;   // 재계약 예정은 매니저 코멘트 칸
+          // 🏷 1차 상담: 보험마다 판정 뱃지(유지·경고·확인·주의·해지) — 보험사명 칸 오른쪽 끝 + 매니저 의견 칸 왼쪽, 한쪽을 바꾸면 둘 다
+          if (consult) {
+            const coR = pt.rows.find(x => nsp(x.p.label) === '보험사명'), opR = pt.rows.find(x => /매니저\s*의견/.test(x.p.label));
+            const put = (row, pos) => { if (row) row.p.prod.forEach((c, j) => { const key = keys[j]; if (!c || !key) return; badgeQ.unshift([c, vdBadge(key, pos), 'vd']); }); };
+            put(coR, 'r');
+            if (!vdHideCm) put(opR, 'l');
+          }
           // 매니저 코멘트 칸의 CRM 글자도 확장이 넣는 글자와 같은 크기·두께로 (화면에만, 되돌릴 때 원래대로)
           { const cr = pt.rows.find(x => /매니저\s*코멘트/.test(x.p.label));
             if (cr) cr.p.prod.forEach(c => { if (!c || editedNodes.has(c) || /^-?$/.test(ctext(c).trim())) return; textNodes(c).forEach(n => { const el = n.parentElement; if (!el) return; keepStyle(el); el.style.setProperty('font-size', CMT_FS(c) + 'px', 'important'); el.style.setProperty('font-weight', String(CMT_FW), 'important'); }); }); }
@@ -2063,6 +2071,7 @@
           <span class="ql" title="계약자와 피보험자가 다른 보험 — 칸 오른쪽 클릭으로 분류 바꾸기">👥 다른 피보험자</span>
           <span class="seg sm"><button data-a="dv-all" class="${!hideDiff ? 'sel' : ''}">전부</button><button data-a="dv-hide" class="${hideDiff === 'hide' ? 'sel' : ''}">빼기</button><button data-a="dv-only" class="${hideDiff === 'only' ? 'sel' : ''}">만 보기</button></span>
           <span class="qs"></span>
+          ${inConsult() ? `<button class="qt ${vdHideCm ? '' : 'sel'}" data-a="vdcm" title="매니저 의견 칸의 판정 뱃지 모두 보이기/숨기기"><span>🏷 의견 뱃지</span><s></s></button><span class="qs"></span>` : ''}
           <button class="qc" data-a="undo" ${undo.length ? '' : 'disabled'} title="되돌리기 (Ctrl+Z)">↶</button><button class="qc" data-a="redo" ${redo.length ? '' : 'disabled'} title="다시 (Ctrl+Shift+Z)">↷</button>
           <button class="qc ${moreOpen ? 'sel' : ''}" data-a="more">${moreOpen ? '접기 ▴' : '더보기 ▾'}</button></span>` : ''}
         ${enabled && mode === 'badge' && !bdlHide ? `<div class="bdl">
@@ -2125,6 +2134,7 @@
       (async () => { for (let i = 0; i < 20; i++) { await new Promise(r => setTimeout(r, 250)); if (!applying && currentOrder().length && (warnKeys.size || orderKeys.size || i >= 6)) break; } if (taOpen && !inConsult()) warnLeft(); })();
       return;
     }
+    if (a === 'vdcm') { vdHideCm = !vdHideCm; try { chrome.storage.local.set({ anno_vd_hidecm: vdHideCm }); } catch (x) {} applyAll(); renderBar(); toast(vdHideCm ? '🏷 매니저 의견 뱃지를 모두 숨겼습니다' : '🏷 매니저 의견 뱃지를 다시 보입니다'); return; }
     if (a === 'warnleft') { if (leaveConsult()) renderBar(); warnLeft(); return; }
     if (a === 'warnside') { warnSide = warnSide === 'R' ? 'L' : 'R'; try { chrome.storage.local.set({ anno_warn_side: warnSide }); } catch (x) {} renderBar(); toast(`⚠ 경고 보험을 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 — '⚠ 경고 상품'을 누르세요`); return; }
     if (a === 'wsettings') { openWarnSettings(); return; }
@@ -2307,6 +2317,53 @@
     selRepaint();
     toast(bdSwapEl ? '▣ 선택됨 — 위 버튼으로 뱃지 바꾸기 · Delete·오른쪽 클릭 삭제 · Esc 해제' : '▣ 선택됨 — Delete·Backspace 또는 오른쪽 클릭으로 삭제 · Esc 로 해제');
   }
+  // 🏷 판정 뱃지 (보험사명·매니저 의견) — data.verdict[보험] = 뱃지 종류, 없으면 TA 결과로 (경고·확인·유지)
+  const VD_KEYS = ['s-keep', 's-warn', 's-check', 's-care', 'end'];
+  let vdHideCm = false;
+  try { chrome.storage.local.get(['anno_vd_hidecm'], v => { vdHideCm = !!(v && v.anno_vd_hidecm); }); } catch (e) {}
+  function vdOf(key) { const v = (data.verdict || {})[key]; return v || (warnKeys.has(key) ? 's-warn' : chkKeys.has(key) ? 's-check' : 's-keep'); }
+  function vdBadge(key, pos) {
+    const b = { pos, vdKey: key };
+    Object.defineProperty(b, 'c', { get: () => vdOf(key), enumerable: true });
+    Object.defineProperty(b, 't', { get: () => badgeStyle(vdOf(key)).t, enumerable: true });
+    return b;
+  }
+  let vdBar = null;
+  function vdClose() { if (vdBar) { vdBar.remove(); vdBar = null; } }
+  function vdOpen(el, key) {
+    vdClose();
+    vdBar = document.createElement('div'); vdBar.setAttribute('data-tce-ui', '1');
+    vdBar.style.cssText = 'position:fixed;z-index:2147483646;display:flex;gap:4px;align-items:center;padding:5px 6px;background:rgba(255,255,255,.98);border-radius:11px;box-shadow:0 6px 22px rgba(17,24,39,.22),0 0 0 1px rgba(17,24,39,.08);font:700 12px/1 "Pretendard","Toss Product Sans",-apple-system,"Malgun Gothic",sans-serif;';
+    const cur = vdOf(key);
+    vdBar.innerHTML = VD_KEYS.map(k => { const st = handLook(k), on = cur === k; return `<button data-k="${k}" style="all:unset;cursor:pointer;height:24px;padding:0 9px;border-radius:7px;display:flex;align-items:center;background:${st.bg};color:${st.fg};box-shadow:inset 0 0 0 1px ${st.bd}${on ? ',0 0 0 2px #fff,0 0 0 4px #6366F1' : ''};white-space:nowrap">${badgeStyle(k).t}</button>`; }).join('')
+      + ((data.verdict || {})[key] ? '<span style="width:1px;height:18px;background:#E5E7EB;margin:0 2px"></span><button data-k="auto" title="TA 결과대로 (경고·확인·유지)" style="all:unset;cursor:pointer;height:24px;padding:0 8px;border-radius:7px;display:flex;align-items:center;color:#4B5563;background:#F3F4F6">자동</button>' : '');
+    vdBar.addEventListener('pointerdown', ev => { ev.preventDefault(); ev.stopPropagation(); });
+    vdBar.addEventListener('click', async ev => {
+      ev.preventDefault(); ev.stopPropagation();
+      const b = ev.target.closest('[data-k]'); if (!b) return;
+      snapshot();
+      data.verdict = data.verdict || {};
+      if (b.dataset.k === 'auto') delete data.verdict[key]; else data.verdict[key] = b.dataset.k;
+      vdClose(); await saveCustomer(); applyAll(); renderBar();
+      toast(`🏷 '${badgeStyle(vdOf(key)).t}' — 보험사명·매니저 의견 뱃지를 함께 바꿨습니다 (Ctrl+Z 로 되돌리기)`);
+    });
+    document.documentElement.appendChild(vdBar);
+    const r = el.getBoundingClientRect(), w = vdBar.offsetWidth, h = vdBar.offsetHeight;
+    let y = r.top - h - 8; if (y < 6) y = r.bottom + 8;
+    vdBar.style.left = Math.round(Math.min(Math.max(6, r.left + r.width / 2 - w / 2), innerWidth - w - 6)) + 'px'; vdBar.style.top = Math.round(y) + 'px';
+  }
+  // 판정 뱃지를 누르면(어떤 도구든) 고르기 줄 — 칸을 누르는 다른 동작보다 먼저 잡음
+  const vdHit = ev => { if (!enabled || !cid || !alive() || !inConsult()) return null; return Array.prototype.find.call(document.querySelectorAll('[' + BD + '="vd"]'), e => { const q = e.getBoundingClientRect(); return ev.clientX >= q.left && ev.clientX <= q.right && ev.clientY >= q.top && ev.clientY <= q.bottom; }) || null; };
+  window.addEventListener('pointerdown', ev => {
+    if (ev.composedPath && ev.composedPath().some(n => n && n.hasAttribute && n.hasAttribute('data-tce-ui'))) return;
+    const el = vdHit(ev);
+    if (!el) { if (vdBar) vdClose(); return; }
+    ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation();
+    if (ev.button === 0) vdOpen(el, el.getAttribute('data-tce-vdk'));
+  }, true);
+  ['click', 'dblclick', 'contextmenu', 'mousedown', 'mouseup', 'pointerup'].forEach(t => window.addEventListener(t, ev => { if (vdHit(ev)) { ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation(); } }, true));
+  window.addEventListener('scroll', () => vdClose(), true);
+
   // 🔁 붙여 둔 뱃지를 누르면 바로 위에 작은 바꾸기 줄 — 유지·경고·확인·주의… 를 누르면 그 자리에서 종류만 바뀜
   const SWAP_KEYS = ['s-keep', 's-warn', 's-check', 's-care', 'rec', 'note', 'end'];
   const STD_T = new Set(BADGES.filter(b => !b.txt).map(b => b.t));
