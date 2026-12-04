@@ -23,8 +23,9 @@ const _csMe = Math.random().toString(36).slice(2);   // 화면·백그라운드�
 
 function _csGet(keys) { return new Promise(r => { try { chrome.storage.local.get(keys, v => r(v || {})); } catch (e) { r({}); } }); }
 function _csSet(obj) { return new Promise(r => { try { chrome.storage.local.set(obj, () => r()); } catch (e) { r(); } }); }
-async function csOptions() { const o = (await _csGet([CS_KEYS.opt]))[CS_KEYS.opt] || {}; return { web: !!o.web, naver: !!o.naver, hideName: !!o.hideName }; }
-async function csSetOptions(p) { const o = Object.assign(await csOptions(), p); await _csSet({ [CS_KEYS.opt]: o }); return o; }
+// 고객 동기화를 켰으면 일정도 웹과 맞춤 (따로 켜는 걸 놓쳐서 일정만 안 맞는 일이 없도록) — 일정만 끄려면 webOff
+async function csOptions() { const g = await _csGet([CS_KEYS.opt, 'custsync_opt']); const o = g[CS_KEYS.opt] || {}, co = g['custsync_opt'] || {}; return { web: !!o.web || (!!co.on && !o.webOff), naver: !!o.naver, hideName: !!o.hideName }; }
+async function csSetOptions(p) { if ('web' in p) p = Object.assign({ webOff: !p.web }, p); const o = Object.assign((await _csGet([CS_KEYS.opt]))[CS_KEYS.opt] || {}, p); await _csSet({ [CS_KEYS.opt]: o }); return o; }
 async function csState() { return (await _csGet([CS_KEYS.state]))[CS_KEYS.state] || {}; }
 async function _csSetState(p) { const s = Object.assign(await csState(), p); await _csSet({ [CS_KEYS.state]: s }); try { document.dispatchEvent(new Event('calsync-state')); } catch (e) {} }
 
@@ -57,8 +58,8 @@ function _fsPlain(f) {
 }
 async function _fsFetch(url, opt) {
   const o = Object.assign({ headers: { 'Content-Type': 'application/json' } }, opt);
-  let r = await fetch(url + (url.includes('?') ? '&' : '?') + 'key=' + CS_FS_KEY, o);
-  if (r.status === 403) r = await fetch(url, o);   // 키가 웹 주소 전용으로 묶여 있으면 키 없이 (문서 규칙이 허용하는 범위)
+  let r = await _csTFetch(url + (url.includes('?') ? '&' : '?') + 'key=' + CS_FS_KEY, o);
+  if (r.status === 403) r = await _csTFetch(url, o);   // 키가 웹 주소 전용으로 묶여 있으면 키 없이 (문서 규칙이 허용하는 범위)
   if (!r.ok) throw new Error('웹 워크스페이스 응답 ' + r.status);
   return r.status === 204 ? null : r.json();
 }
@@ -144,8 +145,14 @@ function _csAuthAs(c, full) {
 }
 function _csAuth(c) { return _csAuthAs(c, false); }
 async function _csAuthFor(c) { const st = await csState(); return _csAuthAs(c, !!st.naverFull); }
+// 응답이 없을 때 동기화가 영영 멈추지 않도록 40초 제한
+function _csTFetch(url, o) {
+  const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const t = ac ? setTimeout(() => ac.abort(), 40000) : null;
+  return fetch(url, Object.assign({}, o, ac ? { signal: ac.signal } : {})).catch(e => { throw new Error(e && e.name === 'AbortError' ? '응답 없음(40초) — ' + String(url).replace(/^https:\/\/[^/]+/, '').slice(0, 60) : (e.message || e)); }).finally(() => t && clearTimeout(t));
+}
 async function _davRaw(url, method, auth, body, headers) {
-  return fetch(url, { method, headers: Object.assign({ Authorization: auth, 'Content-Type': 'application/xml; charset=utf-8' }, headers || {}), body, credentials: 'omit', cache: 'no-store' });
+  return _csTFetch(url, { method, headers: Object.assign({ Authorization: auth, 'Content-Type': 'application/xml; charset=utf-8' }, headers || {}), body, credentials: 'omit', cache: 'no-store' });
 }
 async function _dav(url, method, auth, body, headers) {
   const r = await _davRaw(url, method, auth, body, headers);
@@ -242,11 +249,16 @@ async function _csNaverCal(auth, id) {
     const bad = st.naverCalBad || [];
     const ext = c => /구글|google|구독|공휴일|기념일|휴일|holiday|subscri/i.test(c.name);
     const okW = cals.filter(c => c.canWrite && !bad.includes(c.href));
-    if (!okW.length) throw new Error('네이버에 쓸 수 있는 캘린더가 없습니다 — 네이버 캘린더에서 새 캘린더(예: "상담 도우미")를 하나 만든 뒤 다시 동기화하세요' + (cals.length ? ' · 거부된 캘린더: ' + cals.map(c => c.name || '이름없음').join(', ') : ''));
+    if (!okW.length) {   // 쓸 캘린더가 없어도 읽어 오기는 계속
+      const read = cals.filter(c => !ext(c)).map(c => ({ href: c.href, name: c.name, w: false }));
+      const first = (read[0] || cals[0]).href;
+      await _csSetState({ naverCal: first, naverCalName: '', naverRO: true, naverReadCals: read.length ? read : [{ href: first, name: '', w: false }] });
+      return first;
+    }
     const pick = okW.find(c => /상담/.test(c.name) && !ext(c)) || okW.find(c => /내\s*캘린더|기본/.test(c.name) && !ext(c)) || okW.find(c => !ext(c)) || okW[0];
     // 읽어 올 캘린더 — 쓰는 캘린더 + 네이버의 다른 내 캘린더들 (구글 연동·구독·공휴일은 제외: 구글 일정은 웹 워크스페이스로 이미 들어옴)
     const read = cals.filter(c => c.href === pick.href || !ext(c)).map(c => ({ href: c.href, name: c.name, w: c.canWrite && !bad.includes(c.href) }));
-    await _csSetState({ naverCal: pick.href, naverCalName: pick.name, naverReadCals: read });
+    await _csSetState({ naverCal: pick.href, naverCalName: pick.name, naverRO: false, naverReadCals: read });
     return pick.href;
   }
   if (authFail && authFail >= tried.filter(t => !/연결 오류/.test(t)).length) {
@@ -340,15 +352,16 @@ async function _csNaverList(cal, auth) {
   return plain;
 }
 async function _csNaverPut(cal, auth, e, link, opt) {
+  if ((await csState()).naverRO) return null;   // 쓸 수 있는 네이버 캘린더가 없음 — 읽기만
   // 파일 이름은 영문·숫자·- 만 (네이버가 ':' 같은 글자가 든 이름을 거부함, 예: sdh-w:… → 403)
   const href = (link && link.n) || (cal.replace(/\/?$/, '/') + 'sdh-' + String(e.id).replace(/[^A-Za-z0-9-]/g, '-') + '.ics');
   const h = { 'Content-Type': 'text/calendar; charset=utf-8' };
   if (link && link.n && link.ne) h['If-Match'] = link.ne; else if (!(link && link.n)) h['If-None-Match'] = '*';
   let r = await _davRaw(href, 'PUT', auth, _csToIcs(e, opt), h);
   if (r.status === 403 && h['If-None-Match']) { delete h['If-None-Match']; r = await _davRaw(href, 'PUT', auth, _csToIcs(e, opt), h); }   // 조건부 생성을 막는 서버
-  if (r.status === 401) throw new Error('네이버 로그인 실패(401) — 아이디와 애플리케이션 비밀번호를 확인하세요');
+  if (r.status === 401) { const er = new Error('네이버 로그인 실패(401) — 아이디와 애플리케이션 비밀번호를 확인하세요'); er.fatal = true; throw er; }
   if (r.status === 403 && link && link.n && !link.n.startsWith(cal.replace(/\/?$/, '/'))) return { href, etag: link.ne || '' };   // 다른 캘린더(읽기 전용)의 일정 — 고친 내용은 이쪽에만
-  if (r.status === 403) { const st = await csState(); await _csSetState({ naverCal: '', naverCalBad: [...new Set([...(st.naverCalBad || []), cal])] }); throw new Error(`네이버가 '${(await csState()).naverCalName || '선택된'}' 캘린더에 쓰기를 거부했습니다(403) — 다음 동기화 때 쓸 수 있는 캘린더를 다시 찾습니다`); }
+  if (r.status === 403) { const st = await csState(); await _csSetState({ naverCal: '', naverRO: true, naverCalBad: [...new Set([...(st.naverCalBad || []), cal])] }); throw new Error(`네이버가 '${(await csState()).naverCalName || '선택된'}' 캘린더에 쓰기를 거부했습니다(403) — 다음 동기화 때 쓸 수 있는 캘린더를 다시 찾습니다`); }
   if (r.status === 412) { delete h['If-Match']; delete h['If-None-Match']; r = await _dav(href, 'PUT', auth, _csToIcs(e, opt), h); }   // 서버 쪽이 바뀌었으면 덮어씀(이쪽이 더 새 것일 때만 여기로 옴)
   if (!r.ok) throw new Error('네이버에 일정 저장 실패 (' + r.status + ')');
   return { href, etag: r.headers.get('ETag') || '' };
@@ -427,7 +440,7 @@ async function _csSyncSide(events, map, tomb, side) {
   const byExt = new Map(remote.filter(x => x.extId).map(x => [x.extId, x]));
   const evMap = new Map(events.map(e => [e.id, e]));
   let pushed = 0, pulled = 0, removed = 0, changed = false;
-  const usedRemote = new Set();
+  const usedRemote = new Set(), fails = [];
   // ① 이쪽 일정 기준
   for (const e of events.slice()) {
     const lk = map[e.id] = map[e.id] || {};
@@ -440,7 +453,9 @@ async function _csSyncSide(events, map, tomb, side) {
     }
     if (!r) {
       if (!side.inScope(e)) continue;
-      const res = await side.put(e, null); lk[L] = res.id; if (res.etag !== undefined) lk.ne = res.etag; lk[H] = _csSig(side.view ? side.view(e) : e); pushed++; continue;
+      let res; try { res = await side.put(e, null); } catch (err) { if (err.fatal) throw err; fails.push(err.message || String(err)); continue; }
+      if (!res) continue;
+      lk[L] = res.id; if (res.etag !== undefined) lk.ne = res.etag; lk[H] = _csSig(side.view ? side.view(e) : e); pushed++; continue;
     }
     lk[L] = r.id; if (r.etag !== undefined && !lk.ne) lk.ne = r.etag;
     const rs = _csSig(r.ev), es = _csSig(side.view ? side.view(e) : e);
@@ -452,7 +467,7 @@ async function _csSyncSide(events, map, tomb, side) {
     else if (extChanged && !remChanged) pushIt = true;
     else if (!extChanged && remChanged) pushIt = false;
     else pushIt = (e._u || 0) > (r.updatedAt || 0);
-    if (pushIt) { const res = await side.put(e, r); lk[L] = res.id; if (res.etag !== undefined) lk.ne = res.etag; lk[H] = es; pushed++; }
+    if (pushIt) { let res; try { res = await side.put(e, r); } catch (err) { if (err.fatal) throw err; fails.push(err.message || String(err)); continue; } if (!res) continue; lk[L] = res.id; if (res.etag !== undefined) lk.ne = res.etag; lk[H] = es; pushed++; }
     else { Object.assign(e, side.pick(r.ev, e)); lk[H] = rs; if (r.etag !== undefined) lk.ne = r.etag; pulled++; changed = true; }
   }
   // ② 이쪽에서 지운 일정 → 원격도 지움
@@ -460,7 +475,7 @@ async function _csSyncSide(events, map, tomb, side) {
     if (evMap.has(id) || !map[id][L]) continue;
     // 이 PC 에서 짝을 맺었던 일정이 이제 없음 = 이쪽에서 지움 (다른 PC 에서 지운 것도 폴더 동기화로 여기 반영됨)
     const r = byId.get(map[id][L]);
-    if (r) { if (!r.ro) { await side.del(r); removed++; } usedRemote.add(r.id); }
+    if (r) { if (!r.ro) { try { await side.del(r); removed++; } catch (err) { fails.push(err.message || String(err)); continue; } } usedRemote.add(r.id); }
     delete map[id][L]; delete map[id][H]; delete map[id].ne;
   }
   // ③ 원격에만 있는 일정 → 이쪽으로
@@ -474,7 +489,7 @@ async function _csSyncSide(events, map, tomb, side) {
     map[id] = Object.assign(map[id] || {}, { [L]: r.id, [H]: _csSig(r.ev) }); if (r.etag !== undefined) map[id].ne = r.etag;
     pulled++; changed = true;
   }
-  return { pushed, pulled, removed, changed };
+  return { pushed, pulled, removed, changed, fails };
 }
 
 function _csWebPass(events, map, tomb, ws) {
@@ -586,13 +601,15 @@ async function _csSyncRun(opt, o, report) {
           newId: r => 'n:' + (r.ev.uid || r.id).replace(/[^\w.-]/g, '').slice(-40)
         });
         changed = changed || r.changed;
-        report.push(`네이버 ↑${r.pushed} ↓${r.pulled}${r.removed ? ' ✕' + r.removed : ''}`);
+        const nst = await csState();
+        report.push(`네이버 ↑${r.pushed} ↓${r.pulled}${r.removed ? ' ✕' + r.removed : ''}${nst.naverRO ? ' (쓸 수 있는 캘린더가 없어 읽기만 — 네이버에서 새 캘린더를 만들어 주세요)' : ''}`);
+        if (r.fails.length) report.push(`네이버 저장 실패 ${r.fails.length}건: ${r.fails[0]}`);
         try { const a = await _csApptPass(cal, auth, o); if (a) report.push(a); } catch (e) { report.push('네이버 상담예약 실패: ' + (e.message || e)); }
         if (r.changed && webSide) { try { const w2 = await _csWebPass(events, map, tomb, webSide); if (wr) ['pushed', 'pulled', 'removed'].forEach(k => { wr[k] += w2[k]; }); } catch (e) {} }   // 네이버에서 들어온 변경을 웹에도 바로
         await _csSetState({ naverAt: Date.now(), naverErr: '' });
       } catch (e) { await _csSetState({ naverErr: String(e.message || e) }); report.push('네이버 실패: ' + (e.message || e)); }
     }
-    if (wr) report.unshift(`웹 ↑${wr.pushed} ↓${wr.pulled}${wr.removed ? ' ✕' + wr.removed : ''}`);
+    if (wr) report.unshift(`웹 ↑${wr.pushed} ↓${wr.pulled}${wr.removed ? ' ✕' + wr.removed : ''}${wr.fails && wr.fails.length ? ` (저장 실패 ${wr.fails.length}건: ${wr.fails[0]})` : ''}`);
     await _csSet({ [CS_KEYS.map]: map });
     if (changed) { await vaultPut('events', events); try { document.dispatchEvent(new Event('calsync-pulled')); } catch (e) {} }
     if (opt.interactive && typeof showToast === 'function') showToast('🔄 ' + report.join(' · '));
