@@ -715,8 +715,11 @@
     if (b.pos === 'b') {   // 사선 옆 금액 바로 아래 (예: [12만원 절약]) — 그 칸의 위 값은 위쪽으로 올림
       const up = Array.prototype.filter.call(cell.querySelectorAll('[' + BD + ']'), e => e !== el && e.__pos === 'a');
       const lft = up.length ? parseFloat(up[0].style.left) || slot.a : slot.a;
-      up.forEach(e => { e.style.top = '1px'; e.style.transform = 'none'; });
-      el.style.fontSize = Math.max(10.5, (parseFloat(el.style.fontSize) || 14) * 0.86).toFixed(1) + 'px';
+      // 두 줄이 칸 높이 안에 들어가게 — 글자 상자 높이를 글자에 맞추고(겹침 방지) 크기를 칸 높이의 절반 안으로
+      const H = cell.clientHeight, half = Math.max(9, Math.floor((H - 3) / 2));
+      up.forEach(e => { e.style.height = 'auto'; e.style.lineHeight = '1'; e.style.fontSize = Math.min(parseFloat(e.style.fontSize) || 14, half).toFixed(1) + 'px'; e.style.top = '1px'; e.style.bottom = 'auto'; e.style.transform = 'none'; });
+      el.style.height = 'auto'; el.style.lineHeight = '1';
+      el.style.fontSize = Math.min((parseFloat(el.style.fontSize) || 14) * 0.86, half * 0.92).toFixed(1) + 'px';
       el.style.top = 'auto'; el.style.bottom = '1px'; el.style.transform = 'none';
       el.style.left = Math.round(Math.max(2, Math.min(W - el.offsetWidth - 2, lft))) + 'px';
       return;
