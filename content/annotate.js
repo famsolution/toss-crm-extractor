@@ -1027,6 +1027,8 @@
         if (!editedNodes.has(c)) editedNodes.set(c, list.map(x => ({ node: x, orig: x.nodeValue })));
         hit.nodeValue = hit.nodeValue.replace(/\d+(\s*년)/, n + '$1');
       });
+      // Σ 보장 표 합계 칸 = 지금 보이는(남아 있는) 보험 금액의 합 (숨긴 보험 빼고, 고친 금액 반영)
+      roots().forEach(root => { try { fixCovSums(scanRoot(root), root); } catch (e) {} });
       drawAll();
       // 자동으로 넣은 실비 세대 뱃지는 같은 칸의 유지·경고 뱃지 뒤에
       badgeQ.map((x, i) => [x, i]).sort((p, q) => ((p[0][1].byGen ? 1 : 0) - (q[0][1].byGen ? 1 : 0)) || p[1] - q[1]).forEach(([[c, b, bi]]) => drawBadge(c, b, bi));
@@ -1506,6 +1508,30 @@
       };
       set('cnt', use.filter(Boolean).length);
       keys.forEach((k, i) => set(k, M[i].reduce((a, v, j) => a + (use[j] ? v : 0), 0)));
+    });
+  }
+  function fixCovSums(scan, root) {
+    // CRM 합계는 계약상태 '정상' 보험만 더한다 (해지·만기·실효 제외) — 같은 규칙 + 숨긴 보험 빼기
+    let status = null;
+    for (const pt of scan.parsed) { const r = pt.rows.find(x => nsp(x.p.label) === '계약상태'); if (r) { status = r.p.prod.map(c => nsp(ctext(c))); break; } }
+    scan.parsed.forEach(pt => {
+      if (pt.sec !== 'cat' || (root === document && pt.t.closest('[role="dialog"]'))) return;
+      pt.rows.forEach(({ tr, p }) => {
+        const cs = Array.prototype.filter.call(tr.children, c => c.tagName === 'TD' || c.tagName === 'TH');
+        let k = -1; cs.forEach((c, j) => { if (c.tagName === 'TH') k = j; });
+        const th = cs[k], prev = cs[k - 1];
+        if (!th || !prev || prev.tagName !== 'TD') return;   // 합계 칸이 있는 보장 줄만
+        const tw = document.createTreeWalker(th, NodeFilter.SHOW_TEXT); let numNode = null;
+        for (let n = tw.nextNode(); n; n = tw.nextNode()) if (/\d/.test(n.nodeValue) && !(n.parentElement && n.parentElement.closest(OURS_SEL))) { numNode = n; break; }
+        if (!numNode) return;
+        const orig = sumOrig.has(numNode) ? sumOrig.get(numNode) : numNode.nodeValue;
+        let sum = 0;
+        p.prod.forEach((c, j) => { if (!c || c.hasAttribute(HIDE) || getComputedStyle(c).display === 'none') return; if (status && status[j] !== undefined && status[j] !== '정상') return; const v = toMan(ctext(c)); if (v != null) sum += v; });
+        const txt = orig.replace(/-?[\d,]+(?:\.\d+)?/, (Math.round(sum * 100) / 100).toLocaleString('ko-KR'));
+        if (txt === numNode.nodeValue) return;
+        if (!sumOrig.has(numNode)) sumOrig.set(numNode, orig);
+        numNode.nodeValue = txt;
+      });
     });
   }
   function unhideAll() {
