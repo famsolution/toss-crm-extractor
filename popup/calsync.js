@@ -238,8 +238,12 @@ async function _csNaverCal(auth, id) {
       return { href: _abs(x.base, href.trim()), isCal, ev: !comps.length || comps.includes('VEVENT'), name, canWrite };
     }).filter(c => c.isCal && c.ev);
     if (!cals.length) continue;
-    const okW = cals.filter(c => c.canWrite), pool = okW.length ? okW : cals;
-    const pick = pool.find(c => /내\s*캘린더|기본/.test(c.name)) || pool.find(c => !/공휴일|기념일|휴일|구독|holiday/i.test(c.name)) || pool[0];
+    // 한 번 쓰기를 거부한 캘린더(구글 연동·구독 등)는 다시 고르지 않음
+    const bad = st.naverCalBad || [];
+    const ext = c => /구글|google|구독|공휴일|기념일|휴일|holiday|subscri/i.test(c.name);
+    const okW = cals.filter(c => c.canWrite && !bad.includes(c.href));
+    if (!okW.length) throw new Error('네이버에 쓸 수 있는 캘린더가 없습니다 — 네이버 캘린더에서 새 캘린더(예: "상담 도우미")를 하나 만든 뒤 다시 동기화하세요' + (cals.length ? ' · 거부된 캘린더: ' + cals.map(c => c.name || '이름없음').join(', ') : ''));
+    const pick = okW.find(c => /상담/.test(c.name) && !ext(c)) || okW.find(c => /내\s*캘린더|기본/.test(c.name) && !ext(c)) || okW.find(c => !ext(c)) || okW[0];
     await _csSetState({ naverCal: pick.href, naverCalName: pick.name });
     return pick.href;
   }
@@ -313,7 +317,7 @@ async function _csNaverPut(cal, auth, e, link, opt) {
   let r = await _davRaw(href, 'PUT', auth, _csToIcs(e, opt), h);
   if (r.status === 403 && h['If-None-Match']) { delete h['If-None-Match']; r = await _davRaw(href, 'PUT', auth, _csToIcs(e, opt), h); }   // 조건부 생성을 막는 서버
   if (r.status === 401) throw new Error('네이버 로그인 실패(401) — 아이디와 애플리케이션 비밀번호를 확인하세요');
-  if (r.status === 403) { await _csSetState({ naverCal: '' }); throw new Error(`네이버가 '${(await csState()).naverCalName || '선택된'}' 캘린더에 쓰기를 거부했습니다(403) — 다음 동기화 때 쓸 수 있는 캘린더를 다시 찾습니다`); }
+  if (r.status === 403) { const st = await csState(); await _csSetState({ naverCal: '', naverCalBad: [...new Set([...(st.naverCalBad || []), cal])] }); throw new Error(`네이버가 '${(await csState()).naverCalName || '선택된'}' 캘린더에 쓰기를 거부했습니다(403) — 다음 동기화 때 쓸 수 있는 캘린더를 다시 찾습니다`); }
   if (r.status === 412) { delete h['If-Match']; delete h['If-None-Match']; r = await _dav(href, 'PUT', auth, _csToIcs(e, opt), h); }   // 서버 쪽이 바뀌었으면 덮어씀(이쪽이 더 새 것일 때만 여기로 옴)
   if (!r.ok) throw new Error('네이버에 일정 저장 실패 (' + r.status + ')');
   return { href, etag: r.headers.get('ETag') || '' };
