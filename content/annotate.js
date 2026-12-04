@@ -2056,15 +2056,16 @@
             <button data-a="mode-circle" class="${mode === 'circle' ? 'sel' : ''}">${hkOf('mode-circle') ? `<em>${hkOf('mode-circle')}</em>` : ''}<i style="color:#EF4444;font-weight:900">◯</i>원</button>
             <button data-a="mode-erase" class="${mode === 'erase' ? 'sel' : ''}">${hkOf('mode-erase') ? `<em>${hkOf('mode-erase')}</em>` : ''}<i>🧽</i>지우기</button>
           </div>
-          <span class="qk">
+
+        </div>` : ''}
+        ${enabled ? `<span class="qk">
           <button class="qt ${numsOn ? 'sel' : ''}" data-a="nums" title="번호로 순서 바꾸기"><span>🔢 번호 순서</span><s></s></button>
           <span class="qs"></span>
           <span class="ql" title="계약자와 피보험자가 다른 보험 — 칸 오른쪽 클릭으로 분류 바꾸기">👥 다른 피보험자</span>
           <span class="seg sm"><button data-a="dv-all" class="${!hideDiff ? 'sel' : ''}">전부</button><button data-a="dv-hide" class="${hideDiff === 'hide' ? 'sel' : ''}">빼기</button><button data-a="dv-only" class="${hideDiff === 'only' ? 'sel' : ''}">만 보기</button></span>
           <span class="qs"></span>
           <button class="qc" data-a="undo" ${undo.length ? '' : 'disabled'} title="되돌리기 (Ctrl+Z)">↶</button><button class="qc" data-a="redo" ${redo.length ? '' : 'disabled'} title="다시 (Ctrl+Shift+Z)">↷</button>
-          <button class="qc ${moreOpen ? 'sel' : ''}" data-a="more">${moreOpen ? '접기 ▴' : '더보기 ▾'}</button></span>
-        </div>` : ''}
+          <button class="qc ${moreOpen ? 'sel' : ''}" data-a="more">${moreOpen ? '접기 ▴' : '더보기 ▾'}</button></span>` : ''}
         ${enabled && mode === 'badge' && !bdlHide ? `<div class="bdl">
           <div class="bdh"><b>🏷 뱃지</b><button class="x" data-a="bdl-x" title="닫기">✕</button></div>
           <div class="r bds">${['s-keep', 's-warn', 's-check', 's-care', 'rec', 'note', 'end'].map(k => Object.assign({}, handLook(k), { k, t: badgeStyle(k).t })).map(b => `<button class="bdg ${curBadge === b.k && !GEN_LIST.includes(customBadge) ? 'sel' : ''}" data-a="bd-${b.k}" style="background:${b.bg};color:${b.fg};box-shadow:inset 0 0 0 1px ${b.bd}">${b.t}</button>`).join('')}</div>
