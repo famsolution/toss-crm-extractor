@@ -137,10 +137,20 @@ async function _csNaverCred() {
   const list = await vaultGet('creds');
   return list.find(c => String(c['보험사'] || '').replace(/\s/g, '') === CS_NAVER_LABEL.replace(/\s/g, '') && c['ID'] && c['비밀번호']) || null;
 }
-function _csAuth(c) { return 'Basic ' + btoa(unescape(encodeURIComponent(String(c['ID']).replace(/@naver\.com$/i, '') + ':' + String(c['비밀번호']).replace(/\s/g, '')))); }
+// 네이버 CalDAV 로그인 이름 — 보통 아이디만(jmin1318), 안 되면 이메일 전체(jmin1318@naver.com). 되는 쪽을 기억.
+function _csAuthAs(c, full) {
+  const id = String(c['ID'] || '').trim(), user = full ? (id.includes('@') ? id : id + '@naver.com') : id.replace(/@naver\.com$/i, '');
+  return 'Basic ' + btoa(unescape(encodeURIComponent(user + ':' + String(c['비밀번호'] || '').replace(/\s/g, ''))));
+}
+function _csAuth(c) { return _csAuthAs(c, false); }
+async function _csAuthFor(c) { const st = await csState(); return _csAuthAs(c, !!st.naverFull); }
+async function _davRaw(url, method, auth, body, headers) {
+  return fetch(url, { method, headers: Object.assign({ Authorization: auth, 'Content-Type': 'application/xml; charset=utf-8' }, headers || {}), body, credentials: 'omit', cache: 'no-store' });
+}
 async function _dav(url, method, auth, body, headers) {
-  const r = await fetch(url, { method, headers: Object.assign({ Authorization: auth, 'Content-Type': 'application/xml; charset=utf-8' }, headers || {}), body, credentials: 'omit' });
-  if (r.status === 401 || r.status === 403) throw new Error('네이버 로그인 실패 — 아이디와 애플리케이션 비밀번호를 확인하세요');
+  const r = await _davRaw(url, method, auth, body, headers);
+  if (r.status === 401) throw new Error('네이버 로그인 실패(401) — 아이디와 애플리케이션 비밀번호를 확인하세요');
+  if (r.status === 403) throw new Error('네이버가 접근을 거부했습니다(403) — ' + url.replace(CS_NAVER, ''));
   return r;
 }
 // 백그라운드(서비스 워커)에는 DOMParser 가 없어 아주 작은 XML 읽개로 대신 (필요한 것: 태그 이름·글자·속성)
@@ -171,18 +181,30 @@ const _xq = (node, local) => Array.prototype.filter.call(node.getElementsByTagNa
 const _abs = (base, href) => new URL(href, base).href;
 // 캘린더 주소 찾기: 내 정보 → 캘린더 모음 → 일정을 담는 첫 캘린더 (찾은 주소는 기억)
 //   표준 찾기(.well-known)가 안 되면 네이버에서 흔히 쓰는 주소들을 차례로 시도하고, 실패하면 시도한 주소·응답을 오류에 남긴다.
+// 아이디만 → 이메일 전체 순서로 로그인해 보고, 되는 쪽을 기억
+async function _csNaverCalAny(c) {
+  const st = await csState();
+  const order = st.naverFull ? [true, false] : [false, true];
+  let last = null;
+  for (const full of order) {
+    try { const cal = await _csNaverCal(_csAuthAs(c, full), c['ID']); if (!!st.naverFull !== full) await _csSetState({ naverFull: full }); return cal; }
+    catch (e) { last = e; if (!e.auth401) throw e; }
+  }
+  throw last;
+}
 async function _csNaverCal(auth, id) {
   const st = await csState();
   if (st.naverCal) return st.naverCal;
   id = encodeURIComponent(String(id || '').replace(/@naver\.com$/i, '').trim());
   const pf = b => `<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">${b}</d:propfind>`;
-  const tried = [];
+  const tried = []; let authFail = 0;
   const short = u => u.replace(CS_NAVER, '').replace(id, '{아이디}') || '/';
   const find = async (url, prop, depth) => {
     let r;
-    try { r = await _dav(url, 'PROPFIND', auth, pf(prop), { Depth: depth }); }
-    catch (e) { if (/로그인 실패/.test(e.message)) throw e; tried.push(short(url) + ' 연결 오류'); return null; }
+    try { r = await _davRaw(url, 'PROPFIND', auth, pf(prop), { Depth: depth }); }
+    catch (e) { tried.push(short(url) + ' 연결 오류(' + ((e && e.message) || e) + ')'); return null; }
     tried.push(short(url) + ' ' + r.status);
+    if (r.status === 401) authFail++;
     if (/nid\.naver\.com|login/i.test(r.url || '')) throw new Error('네이버 로그인 실패 — 아이디와 애플리케이션 비밀번호를 확인하세요 (로그인 화면으로 넘어감)');
     if (!(r.ok || r.status === 207)) return null;
     const t = await r.text();
@@ -216,6 +238,9 @@ async function _csNaverCal(auth, id) {
     const pick = cals.find(c => /내\s*캘린더|기본/.test(c.name)) || cals[0];
     await _csSetState({ naverCal: pick.href, naverCalName: pick.name });
     return pick.href;
+  }
+  if (authFail && authFail >= tried.filter(t => !/연결 오류/.test(t)).length) {
+    const e = new Error('네이버 로그인 실패(401) — 아이디와 애플리케이션 비밀번호를 확인하세요 · 시도: ' + tried.join(', ')); e.auth401 = true; throw e;
   }
   throw new Error('네이버 캘린더 정보를 찾지 못했습니다 — 시도: ' + tried.join(', '));
 }
@@ -290,7 +315,7 @@ async function _csNaverDel(href, auth) { const r = await _dav(href, 'DELETE', au
 async function csNaverTest() {
   const c = await _csNaverCred(); if (!c) throw new Error(`🔑 비번에 보험사 이름 '${CS_NAVER_LABEL}' 로 네이버 아이디와 애플리케이션 비밀번호를 먼저 저장하세요`);
   await _csSetState({ naverCal: '' });
-  const cal = await _csNaverCal(_csAuth(c), c['ID']);
+  const cal = await _csNaverCalAny(c);
   return (await csState()).naverCalName || cal;
 }
 
@@ -412,7 +437,7 @@ async function _csSyncRun(opt, o, report) {
       try {
         const c = await _csNaverCred();
         if (!c) throw new Error(`🔑 비번에 '${CS_NAVER_LABEL}' 계정이 없습니다`);
-        const auth = _csAuth(c), cal = await _csNaverCal(auth, c['ID']);
+        const cal = await _csNaverCalAny(c), auth = await _csAuthFor(c);
         const r = await _csSyncSide(events, map, tomb, {
           key: 'n',
           list: async () => (await _csNaverList(cal, auth)).filter(x => !x.rrule).map(x => ({ id: x.href, etag: x.etag, extId: /^sdh-/.test(x.uid) ? x.uid.slice(4) : 'n:' + (x.uid || x.href).replace(/[^\w.-]/g, '').slice(-40), ev: x, updatedAt: 0 })),
