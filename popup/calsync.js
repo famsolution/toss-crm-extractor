@@ -340,10 +340,14 @@ async function csSync(opt) {
   if (_csBusy) return null;
   const o = await csOptions();
   if (!o.web && !o.naver) return null;
-  if (typeof vaultIsUnlocked !== 'function' || !vaultIsUnlocked()) return null;
-  // 다른 곳(워크스페이스 창·백그라운드)이 지금 맞추는 중이면 건너뜀 — 같은 일정이 두 번 올라가지 않게
-  const lk = (await _csGet(['calsync_lock']))['calsync_lock'];
-  if (lk && lk.by !== _csMe && Date.now() - lk.at < 120000) return null;
+  if (typeof vaultIsUnlocked !== 'function' || !vaultIsUnlocked()) { if (opt.interactive) throw new Error('금고가 잠겨 있습니다 — PIN 을 먼저 입력하세요'); return null; }
+  // 다른 곳(워크스페이스 창·백그라운드)이 지금 맞추는 중이면 건너뜀 — 같은 일정이 두 번 올라가지 않게 (직접 누른 경우는 잠깐 기다림)
+  for (let i = 0; ; i++) {
+    const lk = (await _csGet(['calsync_lock']))['calsync_lock'];
+    if (!(lk && lk.by !== _csMe && Date.now() - lk.at < 120000)) break;
+    if (!opt.interactive || i >= 20) return null;
+    await new Promise(r => setTimeout(r, 500));
+  }
   await _csSet({ calsync_lock: { by: _csMe, at: Date.now() } });
   _csBusy = true;
   const report = [];

@@ -366,6 +366,60 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (el.checked) { try { await cusSync({ interactive: true, full: true }); } catch (err) { showToast('👤 고객 동기화 실패: ' + (err.message || err)); } csRender(); }
   };
   document.addEventListener('custsync-state', csRender);
+  // 🔗 웹 워크스페이스 계정 — 확장 로그인 이메일과 웹 계정이 다르면 여기서 정함 (gcContactUserId)
+  const accEl = document.getElementById('csAcc'), accSt = document.getElementById('csAccSt');
+  (async () => { const v = (await new Promise(r => chrome.storage.local.get(['gcContactUserId'], x => r(x || {})))).gcContactUserId; if (v) accEl.value = v; else { try { accEl.placeholder = '자동: ' + ((await _gcUserIds())[0] || '로그인 이메일'); } catch (e) {} } })();
+  async function accCheck(quiet) {
+    try {
+      const { owner, ids } = await _csOwners();
+      const cs = await _cusWebAll(ids), sc = await _csWebList(ids);
+      accSt.className = 'cs-st'; accSt.textContent = `✓ ${owner} · 웹 고객 ${cs.filter(d => !d.is_deleted).length}명 · 일정 ${sc.length}개`;
+      return true;
+    } catch (e) { accSt.className = 'cs-st err'; accSt.textContent = '⚠ ' + (e.message || e); if (!quiet) showToast('🔗 ' + (e.message || e)); return false; }
+  }
+  document.getElementById('csAccChk').onclick = async () => {
+    const v = accEl.value.trim();
+    await new Promise(r => chrome.storage.local.set({ gcContactUserId: v }, r));
+    accSt.textContent = '확인 중…'; await accCheck();
+    syncBanner();
+  };
+  // 🔄 동기화 안내 띠 — 꺼져 있으면 한 번에 켜고 맞추기, 막혔으면 이유와 다시 시도
+  async function syncBanner(msg, kind) {
+    const el = document.getElementById('syncBanner'); if (!el) return;
+    const o = await csOptions(), co = await cusOptions(), st = await csState(), cst = await cusState();
+    if (msg) { el.hidden = false; el.className = 'ws-sync-banner ' + (kind || ''); el.innerHTML = `<span>${_wsEsc(msg)}</span>`; return; }
+    if (!o.web || !co.on) {
+      el.hidden = false; el.className = 'ws-sync-banner';
+      el.innerHTML = '<span>🔄 이 PC 워크스페이스는 웹 워크스페이스와 <b>동기화가 꺼져 있습니다</b> (일정·고객) — PC마다 한 번 켜야 합니다.</span><button class="btn-primary" id="syncOnBtn">지금 켜고 맞추기</button>';
+      document.getElementById('syncOnBtn').onclick = syncTurnOn; return;
+    }
+    const err = st.webErr || cst.err;
+    if (err) {
+      el.hidden = false; el.className = 'ws-sync-banner err';
+      el.innerHTML = `<span>⚠ 웹 워크스페이스 동기화가 멈췄습니다 — ${_wsEsc(err)}</span><button class="btn-secondary" id="syncRetry">다시 시도</button>`;
+      document.getElementById('syncRetry').onclick = syncTurnOn; return;
+    }
+    el.hidden = true;
+  }
+  async function syncTurnOn() {
+    if (typeof vaultIsUnlocked === 'function' && !vaultIsUnlocked()) { showToast('🔒 먼저 PIN 을 입력해 금고를 열어 주세요'); return; }
+    const co = await cusOptions();
+    if (!co.on && !(await showConfirm('PC 워크스페이스와 웹 워크스페이스의 일정·고객을 서로 맞춥니다.\n\n이 PC 금고의 고객(연락처·주민등록번호·건강상태 포함)이 웹 워크스페이스 서버에 저장되고, 웹에서 고친 고객·일정도 이 PC 로 들어옵니다. 같은 사람은 하나로 합칩니다.\n\n켤까요?', '🔄 웹 워크스페이스 동기화'))) return;
+    syncBanner('🔄 맞추는 중… (처음에는 고객이 많으면 1분쯤 걸릴 수 있어요)');
+    if (!(await accCheck(true))) { syncBanner('⚠ 웹 워크스페이스 계정을 확인하지 못했습니다 — 설정 → 🔗 웹 워크스페이스 계정을 확인해 주세요 (' + accSt.textContent.replace(/^⚠ /, '') + ')', 'err'); return; }
+    await csSetOptions({ web: true }); await cusSetOptions({ on: true });
+    const out = [];
+    try { const r = await csSync({ interactive: true }); out.push('일정: ' + ((r || []).join(', ') || '바뀐 것 없음')); } catch (e) { out.push('일정 ⚠ ' + (e.message || e)); }
+    try { const r = await cusSync({ interactive: true, full: true }); out.push('고객: ' + ((r || []).join(', ') || '바뀐 것 없음')); } catch (e) { out.push('고객 ⚠ ' + (e.message || e)); }
+    const bad = out.some(x => x.includes('⚠'));
+    syncBanner((bad ? '⚠ ' : '✅ 동기화 완료 — ') + out.join(' · '), bad ? 'err' : 'ok');
+    if (!bad) setTimeout(() => syncBanner(), 15000);
+    csRender(); wsLoad();
+  }
+  document.addEventListener('calsync-state', () => syncBanner());
+  document.addEventListener('custsync-state', () => syncBanner());
+  document.addEventListener('vault-unlocked', () => syncBanner());
+  setTimeout(() => syncBanner(), 500);
   document.getElementById('csNow').onclick = async () => {
     const r = await csSync({ interactive: true });
     let c = null; try { c = await cusSync({ interactive: true, full: true }); } catch (err) { showToast('👤 고객 동기화 실패: ' + (err.message || err)); }

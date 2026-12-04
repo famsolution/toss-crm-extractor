@@ -101,3 +101,10 @@ body.ws-body { display: block; font-size: 15px; background: #fff; }
 .ws-syncst { margin-left: auto; cursor: pointer; color: #0F7B6C; font-weight: 600; }
 .ws-syncst.off { color: #9CA3AF; }
 .ws-syncst.err { color: #DC2626; }
+
+/* 🔄 동기화 안내 띠 */
+.ws-sync-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 16px 0; padding: 10px 14px; border-radius: 12px; background: #FFF7ED; border: 1px solid #FDBA74; color: #9A3412; font-weight: 600; font-size: 13.5px; }
+.ws-sync-banner.ok { background: #F0FDF4; border-color: #86EFAC; color: #166534; }
+.ws-sync-banner.err { background: #FEF2F2; border-color: #FCA5A5; color: #991B1B; }
+.ws-sync-banner button { margin-left: auto; }
+.cs-acc input { flex: 1; min-width: 200px; padding: 6px 9px; border: 1px solid #D1D5DB; border-radius: 8px; font: inherit; }

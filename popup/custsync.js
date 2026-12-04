@@ -194,8 +194,12 @@ async function cusSync(opt) {
   if (!o.on && !opt.force) return null;
   if (typeof vaultIsUnlocked !== 'function' || !vaultIsUnlocked()) { if (opt.interactive) throw new Error('금고가 잠겨 있습니다 — PIN 을 입력하세요'); return null; }
   if (_cusBusy) return null;
-  const lk = (await _cusGet([CUS_KEYS.lock]))[CUS_KEYS.lock];
-  if (lk && lk.by !== _cusMe && Date.now() - lk.at < 120000) return null;
+  for (let i = 0; ; i++) {
+    const lk = (await _cusGet([CUS_KEYS.lock]))[CUS_KEYS.lock];
+    if (!(lk && lk.by !== _cusMe && Date.now() - lk.at < 120000)) break;
+    if (!opt.interactive || i >= 20) return null;
+    await new Promise(r => setTimeout(r, 500));
+  }
   await _cusSet({ [CUS_KEYS.lock]: { by: _cusMe, at: Date.now() } });
   _cusBusy = true;
   try {

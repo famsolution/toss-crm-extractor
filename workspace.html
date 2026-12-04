@@ -38,6 +38,8 @@
   </aside>
 
   <main class="ws-main">
+    <!-- 🔄 웹 워크스페이스 동기화가 꺼져 있거나 막혔을 때 한눈에 -->
+    <div id="syncBanner" class="ws-sync-banner" hidden></div>
     <!-- 📅 캘린더 -->
     <section class="tab-content ws-view active" id="view-cal">
       <div class="vault-body ws-cal">
@@ -104,6 +106,7 @@
           <div class="ws-card-t">🔄 캘린더·고객 동기화 (웹 워크스페이스 · 네이버 캘린더)</div>
           <div class="ws-card-s">여기 일정과 웹 워크스페이스·네이버 캘린더 일정을 서로 맞춥니다. 어느 쪽에서 만들거나 고치거나 지워도 다른 쪽에 반영됩니다.<br>
             <b>켜면 일정(제목의 고객 이름 포함)이 웹 워크스페이스 서버·네이버로 전송됩니다.</b></div>
+          <div class="cs-row cs-acc">🔗 웹 워크스페이스 계정 <input id="csAcc" placeholder="예: jmin1318@naver.com" spellcheck="false"> <button class="btn-secondary" id="csAccChk">확인</button> <span class="cs-st" id="csAccSt"></span></div>
           <label class="cs-row"><input type="checkbox" id="csWeb"> 🌐 웹 워크스페이스와 동기화 <span class="cs-st" id="csWebSt"></span></label>
           <label class="cs-row"><input type="checkbox" id="csNaver"> 🟢 네이버 캘린더와 동기화 <span class="cs-st" id="csNaverSt"></span></label>
           <label class="cs-row"><input type="checkbox" id="cusOn"> 👤 고객도 웹 워크스페이스와 동기화 (개인정보·건강상태 포함) <span class="cs-st" id="cusSt"></span></label>
