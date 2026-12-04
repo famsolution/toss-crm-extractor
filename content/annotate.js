@@ -258,8 +258,8 @@
   const DEFAULT_WRULES = [
     { id: 'renew', on: true, name: '갱신형 보험·특약', conds: [{ f: 'renew', op: 'has', v: '갱신형' }, { f: 'renew', op: 'not', v: '비갱신' }, { f: 'name', op: 'not', v: '실손, 실비' }], show: 'line', at: ['renew'] },
     { id: 'pay20', on: true, name: '납입기간 20년 초과', conds: [{ f: 'payYears', op: 'gt', v: '20' }], show: 'line', at: ['payYears'] },
-    { id: 'ci', on: true, name: 'CI 특약', conds: [{ f: 'cov', op: 'has', v: 'CI' }], show: 'badge', at: ['name'], text: '⚠ CI', color: 'warn', count: true, numTag: 'CI' },
-    { id: 'living', on: true, name: 'CI보험 (리빙케어) 진단금', conds: [{ f: 'name', op: 'has', v: '리빙케어' }, { f: 'cov', op: 'has', v: '진단' }, { f: 'cov', op: 'not', v: 'CI' }], show: 'badge', at: ['name'], text: 'CI보험', color: 'warn', count: true, above: true },
+    { id: 'ci', on: true, name: 'CI 특약', conds: [{ f: 'cov', op: 'has', v: 'CI' }, { f: 'name', op: 'not', v: '리빙케어' }], show: 'badge', at: ['name'], text: '⚠ CI', color: 'warn', count: true, numTag: 'CI' },
+    { id: 'living', on: true, name: 'CI보험 (리빙케어) 진단금', conds: [{ f: 'name', op: 'has', v: '리빙케어' }, { f: 'cov', op: 'has', v: '진단' }], show: 'badge', at: ['name'], text: 'CI보험', color: 'warn', count: true, above: true },
     { id: 'drv', on: true, name: '운전자·화재 보험료', conds: [{ f: 'name', op: 'has', v: '운전자, 화재, 하우스, 주택' }, { f: 'prem', op: 'ge', v: '15000' }], show: 'line', at: ['prem'] },
     { id: 'new100', on: true, name: '고액 신규 계약', conds: [{ f: 'prem', op: 'ge', v: '100000' }, { f: 'age', op: 'le', v: '3' }], show: 'line', at: ['prem', 'age'] },
     { id: 'x3', on: true, name: '갱신 인상 안내', conds: [{ f: 'renew', op: 'has', v: '갱신형 보험' }, { f: 'name', op: 'not', v: '실손, 실비' }], show: 'badge', at: ['prem'], text: '최대 3배 인상 예정', color: 'warn', count: false, big: true },
@@ -282,7 +282,10 @@
       wRules.forEach(r => { if (r.text === '{100-나이}년 납입') { r.text = '{100-나이}년납'; saveWRules(); } });   // '53년 납입' → '53년납'
       { const dv = wRules.find(r => r.id === 'drv'); const c = dv && (dv.conds || []).find(c => c.f === 'name' && c.op === 'has'); if (c && !dv.__house) { const ws = wWords(c.v); ['하우스', '주택'].forEach(w => { if (!ws.includes(w)) ws.push(w); }); c.v = ws.join(', '); dv.__house = 1; saveWRules(); } }   // 하우스·주택 = 화재보험
       { const cv = wRules.find(r => r.id === 'conv'); if (cv && !cv.__above) { cv.above = true; cv.__above = 1; saveWRules(); } }
-      { const lv = wRules.find(r => r.id === 'living'); if (lv && !lv.__above) { lv.above = true; lv.text = 'CI보험'; delete lv.numTag; lv.__above = 1; saveWRules(); } }   // 리빙케어 CI보험도 상품 위 경고 표시 위로   // '계약 전환 안내'는 상품 위 경고 표시 위로
+      { const lv = wRules.find(r => r.id === 'living'); if (lv && !lv.__above) { lv.above = true; lv.text = 'CI보험'; delete lv.numTag; lv.__above = 1; saveWRules(); } }
+      { const lv = wRules.find(r => r.id === 'living'), ci = wRules.find(r => r.id === 'ci');   // 리빙케어는 CI 특약이 있어도 'CI보험' 하나로 (상품 위)
+        if (lv && !lv.__ci2) { lv.conds = (lv.conds || []).filter(c => !(c.f === 'cov' && c.op === 'not' && nsp(c.v) === 'CI')); lv.__ci2 = 1; saveWRules(); }
+        if (ci && !ci.__noliv) { ci.conds = ci.conds || []; if (!ci.conds.some(c => c.f === 'name' && c.op === 'not' && /리빙케어/.test(c.v))) ci.conds.push({ f: 'name', op: 'not', v: '리빙케어' }); ci.__noliv = 1; saveWRules(); } }   // 리빙케어 CI보험도 상품 위 경고 표시 위로   // '계약 전환 안내'는 상품 위 경고 표시 위로
       const x3 = wRules.find(r => r.id === 'x3'); if (x3 && x3.big === undefined) { x3.big = true; saveWRules(); }   // '최대 3배 인상 예정' 크게
       wRules.forEach(r => { if ((r.id === 'yrs' || r.id === 'yrs2' || r.id === 'tot100') && !r.__nosil) { r.conds = r.conds || []; if (!r.conds.some(c => c.f === 'name' && c.op === 'not' && /실손/.test(c.v))) r.conds.push({ f: 'name', op: 'not', v: '실손, 실비' }); r.__nosil = 1; saveWRules(); } });   // 실손·실비는 100세 기준 N년납 안 붙임
       if (old) { const fresh = DEFAULT_WRULES.find(d => d.id === 'yrs'); old.conds = JSON.parse(JSON.stringify(fresh.conds)); old.name = fresh.name; saveWRules(); }
