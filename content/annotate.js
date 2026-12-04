@@ -1808,12 +1808,11 @@
     const hsV = headerCells(); cur.forEach((k, i) => { if (orderKeys.has(k) && shownCell(hsV[i])) vw.add(k); });   // 년납·년납 특약 보험도 함께 모음
     // 과납입(25년↑) → 년납 → 년납 특약 → 그 밖의 경고 — 같은 묶음 안에서는 지금 순서 유지
     const w = cur.filter(k => vw.has(k)).map((k, i) => [k, orderKeys.get(k) || 9, i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(x => x[0]);
-    if (!w.length && side !== 'R') { const r = await runOrder(baseOrder(cur), '⚠ 경고 보험은 없습니다 — 다른 피보험자 → 완납 → 실비 순으로 정렬했습니다'); if (r === 'same') toast('이 고객은 경고가 붙은 보험이 없습니다'); return; }
-    if (!w.length) { toast('이 고객은 경고가 붙은 보험이 없습니다'); return; }
+    if (!w.length) { const r = await runOrder(baseOrder(cur), '⚠ 경고 보험은 없습니다 — 다른 피보험자 → 완납 → 실비 순으로 정렬했습니다'); if (r === 'same') toast('이 고객은 경고가 붙은 보험이 없습니다'); return; }
     // 1차 상담(오른쪽): 맨 오른쪽 경고 묶음, 그 바로 왼쪽에 '확인'(치아보험) 묶음
     const ck = side === 'R' ? cur.filter((k, i) => !vw.has(k) && chkKeys.has(k) && shownCell(hsV[i])) : [];
     const rest = cur.filter(k => !vw.has(k) && !ck.includes(k));
-    const target = side === 'R' ? rest.concat(ck, w) : w.concat(baseOrder(rest));   // TA: 경고 다음은 다른 피보험자 → 완납 → 실비 → 나머지
+    const target = side === 'R' ? baseOrder(rest).concat(ck, w) : w.concat(baseOrder(rest));   // 1차 상담: 왼쪽부터 기본 순서 → 확인 → 경고(맨 오른쪽)   // TA: 경고 다음은 다른 피보험자 → 완납 → 실비 → 나머지
     const sideT = side === 'R' ? '오른쪽' : '왼쪽';
     if (target.join(',') === cur.join(',')) { toast(`⚠ 경고 보험 ${w.length}개가 이미 ${sideT}에 모여 있습니다`); return; }
     numBusy = true; replaying = true; numRoot && (numRoot.__sig = ''); drawNums();
@@ -2129,7 +2128,7 @@
     if (a === 'warnleft') { if (leaveConsult()) renderBar(); warnLeft(); return; }
     if (a === 'warnside') { warnSide = warnSide === 'R' ? 'L' : 'R'; try { chrome.storage.local.set({ anno_warn_side: warnSide }); } catch (x) {} renderBar(); toast(`⚠ 경고 보험을 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 — '⚠ 경고 상품'을 누르세요`); return; }
     if (a === 'wsettings') { openWarnSettings(); return; }
-    if (a === 'analysis') { consultOn = true; mode = 'badge'; bdlHide = false; closeEditor(); barOpen = true; applyAll(); renderBar(); toast('📊 1차 상담 — 뱃지(유지·경고·확인·주의)를 고르고 칸을 누르세요'); setTimeout(() => baseSort('1차 상담 정렬'), 300); return; }
+    if (a === 'analysis') { consultOn = true; mode = 'badge'; bdlHide = false; closeEditor(); barOpen = true; applyAll(); renderBar(); toast('📊 1차 상담 — 뱃지(유지·경고·확인·주의)를 고르고 칸을 누르세요'); (async () => { for (let i = 0; i < 20; i++) { await new Promise(r => setTimeout(r, 250)); if (!applying && currentOrder().length && (warnKeys.size || orderKeys.size || i >= 6)) break; } if (inConsult()) warnLeft('R'); })(); return; }
     if (a === 'warn') { warnOn = !warnOn; try { chrome.storage.local.set({ anno_warn: warnOn }); } catch (x) {} applyAll(); renderBar(); return; }
     if (a === 'diffleft') { diffLeft = !diffLeft; try { chrome.storage.local.set({ anno_diff_left: diffLeft }); } catch (x) {} renderBar(); if (diffLeft) { autoFixes = 0; replayOrder(); } return; }
     if (a === 'dv-all' || a === 'dv-hide' || a === 'dv-only') {
