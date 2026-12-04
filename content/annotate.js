@@ -1039,11 +1039,11 @@
 
   // 🚗 운전자보험 담보 기준 (만원) — ok(v) 가 거짓이면 경고
   const DRV_COV = [
-    { re: /^교통사고처리지원금/, ok: v => v >= 20000, why: '2억 이상' },
+    { re: /^교통사고처리지원금/, ok: v => v >= 20000, why: '2억·2억5천 (2억 이상)' },
     { re: /^벌금\(?대물/, ok: v => v >= 500, why: '500만원 이상' },
     { re: /^벌금\(?대인/, ok: v => v >= 3000, why: '3,000만원 이상' },
-    { re: /^변호사선임비/, ok: v => v === 500 || v >= 5000, why: '500만원 또는 5,000만원 이상' },
-    { re: /^자동차부상치료비/, ok: v => v === 30 || v === 3000, why: '30만원 또는 3,000만원' }
+    { re: /^변호사선임비/, ok: v => v >= 5000, why: '5,000만원 이상' },
+    { re: /^자동차부상치료비/, ok: v => v >= 30, why: '14급 30만원 이상' }
   ];
   function toMan(t) {   // '20,000 만원' · '2억' · '1억 5,000만원' · '300,000원' → 만원
     t = String(t || '').replace(/\s+/g, '').replace(/,/g, '');
@@ -1062,9 +1062,11 @@
         const name = nameAt[j] || '', key = keys[j];
         if (!c || !/운전자/.test(nsp(name)) || excl.some(w => wHas(name, w))) return;
         if (key && (wo[key + '|*'] || wo[key + '|' + p.label])) return;
-        const v = toMan(ctext(c)); if (v == null || rule.ok(v)) return;   // 비어 있으면(-) 건너뜀
+        const v = toMan(ctext(c));
+        if (v != null && rule.ok(v)) return;
+        // 기준 미달 — 숫자에 밑줄, 담보가 없으면(-) 그 '-' 에 밑줄 (운전자보험에 있어야 할 담보)
         const info = warnCells.get(c) || { res: [] };
-        info.res.push('\\d[\\d,.]*'); warnCells.set(c, info);
+        info.res.push(v == null ? '-|—' : '\\d[\\d,.]*'); warnCells.set(c, info);
         if (root === document && key) warnKeys.add(key);
       });
     });
