@@ -151,7 +151,7 @@
     } else {
       if (!dir && st.updSnooze === latest) return;          // '나중에' 누른 버전 (자동 업데이트를 안 켠 경우만)
       bar.innerHTML = `<span class="upd-ic">🆕</span><span class="upd-tx">새 버전 <b>v${latest}</b> 이 나왔습니다 <small>(지금 v${cur})</small></span>
-        <button type="button" class="upd-go" data-u="go">${dir ? '⬆ 업데이트' : '⬆ 업데이트 (자동 켜기)'}</button>
+        <button type="button" class="upd-go" data-u="go" title="${dir ? '누르면 바로 설치합니다' : '처음 한 번만 확장 폴더를 골라 주면, 그다음부터는 누르기만 하면(또는 저절로) 설치됩니다'}">⬆ 지금 업데이트</button>
         ${dir ? '' : '<button type="button" class="upd-x" data-u="later" title="이 버전은 다시 알리지 않기">✕</button>'}`;
       put();
     }
@@ -214,7 +214,7 @@
       setTimeout(async () => {
         const dir = pick ? null : await getDir();
         const msg = dir ? '새 버전을 설치하려면 확장 폴더 사용을 한 번 허락해야 합니다.\n\n[확인] 을 누른 뒤 크롬이 묻는 창에서 「파일 수정 허용」(또는 「방문할 때마다 허용」)을 눌러 주세요.'
-          : '자동 업데이트를 켭니다.\n\n[확인] 을 누르면 폴더 고르기 창이 뜹니다. 확장 프로그램을 압축 풀어 둔 폴더(manifest.json · update.bat 이 있는 곳)를 골라 주세요.';
+          : '처음 한 번만 확장 폴더를 알려 주세요. (크롬은 사용자가 허락한 폴더에만 파일을 바꿀 수 있습니다)\n\n[확인] → 폴더 고르기 창에서 상담 도우미 폴더(manifest.json 이 있는 곳)를 고르고 → 「파일 수정 허용」\n\n폴더 위치는 chrome://extensions → 상담 도우미 → 세부정보 → 「소스」에 나옵니다.\n이후에는 새 버전이 나오면 저절로 설치되고, [⬆ 지금 업데이트] 는 누르기만 하면 됩니다.';
         if (await showConfirm(msg, '⬆ 업데이트')) connectAndApply(null, pick, true);
       }, 400);
     }
