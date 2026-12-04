@@ -77,6 +77,9 @@
   async function apply(dir, onStep) {
     if (_busy) return false; _busy = true;
     try {
+      const bz = (await chrome.storage.local.get(['updBusyAt'])).updBusyAt;
+      if (bz && Date.now() - bz < 90000) { onStep && onStep('⬇ 백그라운드에서 설치 중…'); return false; }   // 백그라운드가 이미 설치 중
+      await chrome.storage.local.set({ updBusyAt: Date.now() });
       onStep && onStep('⬇ 최신 버전 받는 중…');
       const r = await fetch(ZIP_URL + '?t=' + Date.now(), { cache: 'no-store' });
       if (!r.ok) throw new Error('내려받기 실패 (' + r.status + ')');
@@ -95,7 +98,7 @@
       onStep && onStep(`✅ v${nm.version} 설치 완료 — 다시 시작합니다`);
       setTimeout(() => { try { chrome.runtime.reload(); } catch (e) {} }, 900);
       return true;
-    } finally { _busy = false; }
+    } finally { _busy = false; try { await chrome.storage.local.set({ updBusyAt: 0 }); } catch (e) {} }
   }
 
   // 큰 창에서: 폴더 고르기(처음) 또는 허락 다시 받기 → 바로 설치
@@ -105,7 +108,7 @@
       let dir = forcePick ? null : await getDir();
       if (dir && !(await perm(dir, true))) dir = null;
       if (!dir) {
-        if (!explained) await say('확장 프로그램을 압축 풀어 둔 폴더를 골라 주세요.\n\n· 안에 manifest.json 과 update.bat 이 있는 폴더입니다\n· 크롬이 "파일 수정 허용"을 물으면 허용(가능하면 「방문할 때마다 허용」)\n\n한 번만 고르면 다음부터는 새 버전이 나올 때 자동으로 설치됩니다.', '⬆ 자동 업데이트 켜기');
+        if (!explained) await say('확장 프로그램 폴더를 골라 주세요.\n\n· 안에 manifest.json 과 update.bat 이 있는 폴더입니다\n· 크롬이 "파일 수정 허용"을 물으면 허용(가능하면 「방문할 때마다 허용」)\n\n한 번만 고르면 다음부터는 새 버전이 나올 때 자동으로 설치됩니다.', '⬆ 자동 업데이트 켜기');
         dir = await window.showDirectoryPicker({ id: 'sdh-ext-folder', mode: 'readwrite' });
         if (!(await perm(dir, true))) throw new Error('폴더 수정 허락을 받지 못했습니다');
         if (!(await isOurFolder(dir))) throw new Error('이 폴더는 지금 쓰는 확장 폴더가 아닙니다.\nchrome://extensions 에서 상담 도우미의 "세부정보 → 소스" 에 나오는 폴더를 골라 주세요.');
@@ -214,7 +217,7 @@
       setTimeout(async () => {
         const dir = pick ? null : await getDir();
         const msg = dir ? '새 버전을 설치하려면 확장 폴더 사용을 한 번 허락해야 합니다.\n\n[확인] 을 누른 뒤 크롬이 묻는 창에서 「파일 수정 허용」(또는 「방문할 때마다 허용」)을 눌러 주세요.'
-          : '처음 한 번만 확장 폴더를 알려 주세요. (크롬은 사용자가 허락한 폴더에만 파일을 바꿀 수 있습니다)\n\n[확인] → 폴더 고르기 창에서 상담 도우미 폴더(manifest.json 이 있는 곳)를 고르고 → 「파일 수정 허용」\n\n폴더 위치는 chrome://extensions → 상담 도우미 → 세부정보 → 「소스」에 나옵니다.\n이후에는 새 버전이 나오면 저절로 설치되고, [⬆ 지금 업데이트] 는 누르기만 하면 됩니다.';
+          : '처음 한 번만 확장 폴더를 알려 주세요. (크롬은 사용자가 허락한 폴더에만 파일을 바꿀 수 있습니다)\n\n[확인] → 폴더 고르기 창에서 상담 도우미 폴더(manifest.json 이 있는 곳)를 고르고 → 「파일 수정 허용」\n\n폴더 위치는 chrome://extensions → 상담 도우미 → 세부정보 → 「소스」에 나옵니다.\n크롬이 허락을 물으면 「방문할 때마다 허용」을 고르세요 — 그래야 확장을 열지 않아도 새 버전이 저절로 설치됩니다.';
         if (await showConfirm(msg, '⬆ 업데이트')) connectAndApply(null, pick, true);
       }, 400);
     }

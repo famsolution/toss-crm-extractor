@@ -373,21 +373,46 @@ async function _updCheck() {
     await chrome.action.setBadgeText({ text: has ? 'NEW' : '' });
     if (has) await chrome.action.setBadgeBackgroundColor({ color: '#F97316' });
   } catch (e) {}
-  // 새 버전을 처음 알게 되면 한 번 알림 (자동 업데이트를 켰으면 확장을 열 때 설치됨)
+  // ⬆ 폴더를 골라 두었으면 확장을 열지 않아도 바로 설치 → 다시 시작
+  if (has) { const a = await _updAutoApply(latest); if (a && a.ok) return { cur, latest, has, applied: a.v }; }
+  // 새 버전을 처음 알게 되면 한 번 알림 (자동 설치를 못 했을 때만)
   if (has) {
     const st = await chrome.storage.local.get(['updNotified', 'updAuto']);
     if (st.updNotified !== latest) {
       await chrome.storage.local.set({ updNotified: latest });
       try {
         chrome.notifications.create('sdh-update', { type: 'basic', iconUrl: 'icons/icon128.png', title: '상담 도우미 새 버전 v' + latest,
-          message: st.updAuto ? '확장을 열면 자동으로 설치됩니다.' : '확장을 열어 [⬆ 업데이트] 를 눌러 주세요.' });
+          message: '확장을 열어 [⬆ 지금 업데이트] 를 눌러 주세요.' });
       } catch (e) {}
     }
   }
   return { cur, latest, has };
 }
-chrome.runtime.onInstalled.addListener(() => { chrome.alarms.create('tce-update-check', { periodInMinutes: 180 }); _updCheck(); });
-chrome.runtime.onStartup.addListener(() => { chrome.alarms.create('tce-update-check', { periodInMinutes: 180 }); _updCheck(); });
+// 화면 없는 문서(updater.html)에서 골라 둔 폴더에 덮어쓰기 — 크롬 폴더 허락이 살아 있을 때만
+let _updApplying = false;
+async function _updAutoApply(latest) {
+  if (_updApplying) return null;
+  try {
+    const st = await chrome.storage.local.get(['updAuto', 'updBusyAt']);
+    if (st.updAuto === false) return null;
+    if (st.updBusyAt && Date.now() - st.updBusyAt < 90000) return null;   // 팝업이 지금 설치 중
+    if (!chrome.offscreen) return null;
+    _updApplying = true;
+    await chrome.storage.local.set({ updBusyAt: Date.now() });
+    try { if (!(await chrome.offscreen.hasDocument())) await chrome.offscreen.createDocument({ url: 'updater.html', reasons: ['BLOBS'], justification: '새 버전 zip 을 풀어 확장 폴더에 쓰기' }); } catch (e) {}
+    const r = await new Promise(res => chrome.runtime.sendMessage({ action: 'updApplyOffscreen', cur: chrome.runtime.getManifest().version, name: chrome.runtime.getManifest().name }, x => { void chrome.runtime.lastError; res(x || null); }));
+    try { await chrome.offscreen.closeDocument(); } catch (e) {}
+    if (r && r.ok) {
+      await chrome.storage.local.set({ updLastApplied: { v: r.v, at: Date.now() }, updBusyAt: 0 });
+      try { chrome.notifications.create('sdh-updated', { type: 'basic', iconUrl: 'icons/icon128.png', title: '상담 도우미 v' + r.v + ' 설치 완료', message: '자동으로 업데이트했습니다. 열려 있는 CRM 탭은 새로고침해 주세요.' }); } catch (e) {}
+      setTimeout(() => { try { chrome.runtime.reload(); } catch (e) {} }, 800);
+    } else await chrome.storage.local.set({ updBusyAt: 0, updAutoWhy: r ? r.why : 'noreply' });
+    return r;
+  } catch (e) { try { await chrome.storage.local.set({ updBusyAt: 0 }); } catch (_) {} return null; }
+  finally { _updApplying = false; }
+}
+chrome.runtime.onInstalled.addListener(() => { chrome.alarms.create('tce-update-check', { periodInMinutes: 30 }); _updCheck(); });
+chrome.runtime.onStartup.addListener(() => { chrome.alarms.create('tce-update-check', { periodInMinutes: 30 }); _updCheck(); });
 chrome.alarms.onAlarm.addListener(a => { if (a.name === 'tce-update-check') _updCheck(); });
 chrome.notifications.onClicked.addListener(id => { if (id === 'sdh-update') { chrome.tabs.create({ url: chrome.runtime.getURL('popup.html?full=1&upd=1') }); chrome.notifications.clear(id); } });
 chrome.runtime.onMessage.addListener((msg, sender, send) => {
