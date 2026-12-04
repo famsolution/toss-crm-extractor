@@ -263,7 +263,7 @@
     { id: 'drv', on: true, name: '운전자·화재 보험료', conds: [{ f: 'name', op: 'has', v: '운전자, 화재, 하우스, 주택' }, { f: 'prem', op: 'ge', v: '15000' }], show: 'line', at: ['prem'] },
     { id: 'new100', on: true, name: '고액 신규 계약', conds: [{ f: 'prem', op: 'ge', v: '100000' }, { f: 'age', op: 'le', v: '3' }], show: 'line', at: ['prem', 'age'] },
     { id: 'x3', on: true, name: '갱신 인상 안내', conds: [{ f: 'renew', op: 'has', v: '갱신형 보험' }, { f: 'name', op: 'not', v: '실손, 실비' }], show: 'badge', at: ['prem'], text: '최대 3배 인상 예정', color: 'warn', count: false, big: true },
-    { id: 'conv', on: true, name: '계약 전환 안내', conds: [{ f: 'name', op: 'has', v: '305, 315, 325, 335, 345, 355' }], show: 'badge', at: ['name'], text: '계약 전환 안내 확인 필요', color: 'warn', count: true },
+    { id: 'conv', on: true, name: '계약 전환 안내', conds: [{ f: 'name', op: 'has', v: '305, 315, 325, 335, 345, 355' }], show: 'badge', at: ['name'], text: '계약 전환 안내 확인 필요', color: 'warn', count: true, above: true },
     { id: 'over25', on: true, name: '보험료 과납입 (납입 25년 이상)', conds: [{ f: 'payYears', op: 'ge', v: '25' }], show: 'badge', at: ['payYears'], text: '보험료 과납입', color: 'warn', count: true, big: true, order: 1 },
     { id: 'add25', on: true, name: '비갱신 25년납 이상 추가납', conds: [{ f: 'payYears', op: 'ge', v: '25' }, { f: 'renew', op: 'has', v: '비갱신' }], show: 'badge', at: ['payYears'], text: '약{납입년}% 추가납', color: 'warn', count: false, big: true },
     { id: 'tot100', on: true, name: '갱신형 100세까지 총 보험료', conds: [{ f: 'renew', op: 'has', v: '갱신형' }, { f: 'renew', op: 'not', v: '비갱신' }, { f: 'who', op: 'is', v: '본인' }, { f: 'name', op: 'not', v: '실손, 실비' }], show: 'badge', at: ['total'], text: '100세까지 약 {100세총액}', color: 'warn', count: false, big: true },
@@ -281,6 +281,7 @@
       { const y2 = wRules.find(r => r.id === 'yrs2'); if (y2 && y2.color === 'care' && !y2.__c2) { y2.color = 'note'; y2.__c2 = 1; saveWRules(); } }   // 'N년납 특약'은 보라색
       wRules.forEach(r => { if (r.text === '{100-나이}년 납입') { r.text = '{100-나이}년납'; saveWRules(); } });   // '53년 납입' → '53년납'
       { const dv = wRules.find(r => r.id === 'drv'); const c = dv && (dv.conds || []).find(c => c.f === 'name' && c.op === 'has'); if (c && !dv.__house) { const ws = wWords(c.v); ['하우스', '주택'].forEach(w => { if (!ws.includes(w)) ws.push(w); }); c.v = ws.join(', '); dv.__house = 1; saveWRules(); } }   // 하우스·주택 = 화재보험
+      { const cv = wRules.find(r => r.id === 'conv'); if (cv && !cv.__above) { cv.above = true; cv.__above = 1; saveWRules(); } }   // '계약 전환 안내'는 상품 위 경고 표시 위로
       const x3 = wRules.find(r => r.id === 'x3'); if (x3 && x3.big === undefined) { x3.big = true; saveWRules(); }   // '최대 3배 인상 예정' 크게
       wRules.forEach(r => { if ((r.id === 'yrs' || r.id === 'yrs2' || r.id === 'tot100') && !r.__nosil) { r.conds = r.conds || []; if (!r.conds.some(c => c.f === 'name' && c.op === 'not' && /실손/.test(c.v))) r.conds.push({ f: 'name', op: 'not', v: '실손, 실비' }); r.__nosil = 1; saveWRules(); } });   // 실손·실비는 100세 기준 N년납 안 붙임
       if (old) { const fresh = DEFAULT_WRULES.find(d => d.id === 'yrs'); old.conds = JSON.parse(JSON.stringify(fresh.conds)); old.name = fresh.name; saveWRules(); }
@@ -365,6 +366,7 @@
   let ciKeys = new Set();         // CI 특약이 있는 보험(번호표에 'CI')
   let chkKeys = new Set();        // 치아보험 — 경고 대신 '확인' (경고 개수·모으기에서 빠짐)
   let tagKeys = new Map();        // 보험 → 번호표 경고 옆 꼬리말(예: CI)
+  let aboveKeys = new Map();      // 보험 → 번호표 '경고' 위에 띄울 글(예: 계약 전환 안내 확인 필요)
   let orderKeys = new Map();      // 보험 → '⚠ 경고' 모으기 순서(작을수록 왼쪽): 과납입 1 · 년납 2 · 년납 특약 3
   const RULE_ORDER = { over25: 1, yrs: 2, yrs2: 3 };
   const warnHit = (m, pay, noRenew) => m[1] ? (pay && +m[1] > 20) : !noRenew;   // 실손 상품의 '갱신'은 경고 안 함
@@ -440,7 +442,7 @@
   }
   function drawAll() { painted.forEach((color, el) => { if (el.isConnected) drawCell(el, color); }); warnCells.forEach((pay, el) => { if (el.isConnected) drawWarn(el, pay); }); }
   function unWarnAll() {
-    warnCells.clear(); warnKeys = new Set(); ciKeys = new Set(); chkKeys = new Set(); tagKeys = new Map(); orderKeys = new Map();
+    warnCells.clear(); warnKeys = new Set(); ciKeys = new Set(); chkKeys = new Set(); tagKeys = new Map(); aboveKeys = new Map(); orderKeys = new Map();
     document.querySelectorAll('[' + WARN + ']').forEach(e => e.remove());
     document.querySelectorAll('[data-tce-wnc]').forEach(c => {
       const v = c.getAttribute('data-tce-wnc');
@@ -897,6 +899,10 @@
                   const c = cellOf(f); if (!c) return;
                   const rowLabel = (R[f === 'cov' ? 'name' : f] || { p: {} }).p.label;
                   if (key && wo[key + '|' + rowLabel]) return;   // 이 칸 경고만 해제
+                  if (rule.show === 'badge' && rule.above) {   // 상품 칸 안 대신 번호표 '⚠ 경고' 위에
+                    if (root === document && key) { const hc = R.name && R.name.p.prod[j]; if (!hc || !hc.hasAttribute(HIDE)) aboveKeys.set(key, (aboveKeys.has(key) ? aboveKeys.get(key) + ' · ' : '') + String(rule.text || rule.name || '')); }
+                    shown = true; return;
+                  }
                   if (rule.show === 'badge') {
                     const left100 = ageM ? 100 - +ageM[1] : null;
                     if (consult && rule.id === 'yrs' && f === 'payYears' && left100 != null) { yrsTo = left100; yrsQ.push([c, left100]); shown = true; return; }   // 뱃지 대신 납입기간 숫자를 바꿈
@@ -1655,10 +1661,11 @@
     // 번호표를 새로 만드는 건 칸 수·고치는 중·옮기는 중이 바뀔 때만 (스크롤 중 다시 만들면 입력칸이 사라짐)
     let ord = []; try { ord = currentOrder(); } catch (e) {}
     const wk = hs.map((h, i) => warnKeys.has(ord[i]) ? ('⚠ 경고' + (tagKeys.has(ord[i]) ? ' · ' + [...tagKeys.get(ord[i])].join(' · ') : '')) : chkKeys.has(ord[i]) ? '✔ 확인' : '');
+    const ab = hs.map((h, i) => aboveKeys.get(ord[i]) || '');
     // 숨긴 보험(빼기·만 보기)은 번호에서 빼고, 보이는 보험만 1,2,3… 차례로 번호를 매긴다
     const visIdx = []; const ordOf = hs.map((h, i) => { if (!shownCell(h)) return -1; visIdx.push(i); return visIdx.length - 1; });
     const consult = inConsult();
-    const sig = hs.length + '#' + numEdit + '#' + (numBusy ? 1 : 0) + '#' + wk.join('|') + '#' + ordOf.join(',') + '#' + consult;
+    const sig = hs.length + '#' + numEdit + '#' + (numBusy ? 1 : 0) + '#' + wk.join('|') + '#' + ab.join('|') + '#' + ordOf.join(',') + '#' + consult;
     if (numRoot.__sig === sig) { placeNums(); return; }
     numRoot.__sig = sig;
     numRoot.innerHTML = `<style>
@@ -1672,6 +1679,7 @@
       .ar:first-child{border-radius:12px 0 0 12px!important}.ar:last-child{border-radius:0 12px 12px 0!important}
       .g .wt{position:absolute;font-style:normal;left:50%;top:-27px;transform:translateX(-50%);pointer-events:none;font:900 20px/1 -apple-system,"Pretendard","Malgun Gothic",sans-serif;color:#E11D2E;white-space:nowrap;letter-spacing:-.2px;text-shadow:0 0 2px #fff,0 0 3px #fff,0 0 4px #fff}
       .g .wt b{font-weight:900;margin-left:5px}
+      .g .ab{position:absolute;font-style:normal;left:50%;top:-52px;transform:translateX(-50%);pointer-events:none;font:900 15px/1 -apple-system,"Pretendard","Malgun Gothic",sans-serif;color:#fff;background:#E11D2E;border-radius:7px;padding:4px 8px;white-space:nowrap;box-shadow:0 2px 6px rgba(225,29,46,.35),0 0 0 2px #fff}
       .ar:hover{opacity:1;background:rgba(0,0,0,.25)!important}
       .ar:disabled{opacity:.25;cursor:default;background:rgba(0,0,0,.12)!important}
       .g.busy button{cursor:wait}
@@ -1688,6 +1696,7 @@
           ? `<span class="ed" data-k="${i}" contenteditable="true" spellcheck="false" title="옮길 번호를 쓰고 Enter (Esc 취소)">${o + 1}</span>`
           : `<button class="n" data-k="${i}" ${dis} title="눌러서 번호를 바꾸면 그 자리로 옮깁니다">${o + 1}</button>`)
         + `<button class="ar" data-mv="${i}:1" ${last || numBusy ? 'disabled' : ''} title="오른쪽으로 한 칸">▶</button>`
+        + (ab[i] ? `<i class="ab"${consult ? ' style="opacity:.28"' : ''}>${ab[i].replace(/</g, '&lt;')}</i>` : '')
         + (wk[i] ? `<i class="wt"${consult || wk[i][0] === '✔' ? ` style="${consult ? 'opacity:.28;' : ''}${wk[i][0] === '✔' ? 'color:#2563EB' : ''}"` : ''}>${wk[i].replace(/</g, '&lt;')}</i>` : '') + '</div>';
     }).join('');
     placeNums();
