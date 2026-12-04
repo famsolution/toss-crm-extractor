@@ -62,16 +62,41 @@ async function _fsFetch(url, opt) {
   if (!r.ok) throw new Error('웹 워크스페이스 응답 ' + r.status);
   return r.status === 204 ? null : r.json();
 }
+// 🔗 확장 계정 → 웹 워크스페이스 계정 찾기 (누구든 자기 계정끼리 동기화)
+//   웹은 users/{아이디} 문서의 아이디를 owner_id 로 쓴다. 웹 로그인과 같은 순서로 찾는다:
+//   ① 설정에서 직접 넣은 계정 ② users 중 email 이 확장 로그인 이메일과 같은 것 ③ company_email 이 같은 것
+//   ④ 이메일 그대로의 문서 ⑤ 이메일 앞부분(아이디)의 문서.  찾은 결과는 이 PC 에 기억(이메일이 바뀌면 다시 찾음).
+async function _csFindUser(field, v) {
+  try {
+    const res = await _fsFetch(CS_FS + ':runQuery', { method: 'POST', body: JSON.stringify({ structuredQuery: {
+      from: [{ collectionId: 'users' }], where: { fieldFilter: { field: { fieldPath: field }, op: 'EQUAL', value: { stringValue: v } } }, limit: 1 } }) });
+    const d = (res || []).find(x => x.document);
+    return d ? { id: decodeURIComponent(d.document.name.split('/').pop()), email: ((d.document.fields || {}).email || {}).stringValue || '' } : null;
+  } catch (e) { return null; }
+}
+async function _csUserDoc(id) {
+  try { const d = await _fsFetch(`${CS_FS}/users/${encodeURIComponent(id)}`, { method: 'GET' }); return d && d.fields ? { id, email: (d.fields.email || {}).stringValue || '' } : null; } catch (e) { return null; }
+}
 async function _csOwners() {
-  const ids = typeof _gcUserIds === 'function' ? (await _gcUserIds()).slice() : [];
-  // 웹 워크스페이스와 같은 규칙 — 아이디만 있으면 @naver.com 붙인 이름도 같은 사람 (웹 일정은 보통 이메일로 저장돼 있음)
-  ids.slice().forEach(v => { if (v && !v.includes('@')) { const m = v + '@naver.com'; if (!ids.includes(m)) ids.push(m); } });
-  if (!ids.length) throw new Error('웹 워크스페이스 계정을 모릅니다 — 확장에 로그인했는지 확인하세요');
-  // 웹 계정 문서(users/{id})가 있는 이름으로 저장 — 웹이 같은 계정으로 읽음
-  let owner = ids[0];
-  for (const id of ids) {
-    try { const r = await fetch(`${CS_FS}/users/${encodeURIComponent(id)}?key=${CS_FS_KEY}`); if (r.ok) { owner = id; break; } } catch (e) {}
+  const st = await _csGet(['gcContactUserId', 'extEmail', 'ws_owner']);
+  let email = String(st.extEmail || '').trim();
+  try { const u = (typeof window !== 'undefined' && window._fbAuth && window._fbAuth.currentUser); if (u && u.email) email = u.email; } catch (e) {}
+  const manual = String(st.gcContactUserId || '').trim();
+  const key = (manual || '') + '|' + email.toLowerCase();
+  let hit = st.ws_owner && st.ws_owner.key === key && Date.now() - st.ws_owner.at < 24 * 3600 * 1000 ? st.ws_owner : null;
+  if (!hit) {
+    let u = null;
+    if (manual) u = (await _csUserDoc(manual)) || (manual.includes('@') ? (await _csFindUser('email', manual)) || (await _csFindUser('company_email', manual)) : null) || { id: manual, email: '' };
+    else if (email) u = (await _csFindUser('email', email)) || (await _csFindUser('company_email', email)) || (await _csUserDoc(email)) || (await _csUserDoc(email.split('@')[0]));
+    if (!u) throw new Error(email ? `웹 워크스페이스에서 '${email}' 계정을 찾지 못했습니다 — 설정 → 🔗 웹 워크스페이스 계정에 웹 로그인 아이디를 넣어 주세요` : '확장에 로그인되어 있지 않습니다 — 확장에 로그인하거나 설정에서 웹 워크스페이스 계정을 넣어 주세요');
+    hit = { key, id: u.id, email: u.email || '', at: Date.now() };
+    await _csSet({ ws_owner: hit });
   }
+  // 웹(jmin.js OWNER_ID_ALTS)과 같은 규칙으로 같은 사람의 다른 표기도 함께 읽음
+  const owner = hit.id, ids = [owner];
+  const add = v => { v = String(v || '').trim(); if (v && !ids.includes(v)) ids.push(v); };
+  if (!owner.includes('@')) add(owner + '@naver.com'); else add(owner.split('@')[0]);
+  add(hit.email);
   return { owner, ids };
 }
 async function _csWebList(ids) {

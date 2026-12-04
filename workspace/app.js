@@ -368,7 +368,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.addEventListener('custsync-state', csRender);
   // 🔗 웹 워크스페이스 계정 — 확장 로그인 이메일과 웹 계정이 다르면 여기서 정함 (gcContactUserId)
   const accEl = document.getElementById('csAcc'), accSt = document.getElementById('csAccSt');
-  (async () => { const v = (await new Promise(r => chrome.storage.local.get(['gcContactUserId'], x => r(x || {})))).gcContactUserId; if (v) accEl.value = v; else { try { accEl.placeholder = '자동: ' + ((await _gcUserIds())[0] || '로그인 이메일'); } catch (e) {} } })();
+  (async () => { const v = (await new Promise(r => chrome.storage.local.get(['gcContactUserId'], x => r(x || {})))).gcContactUserId; if (v) accEl.value = v; else { try { accEl.placeholder = '자동으로 찾음: ' + (await _csOwners()).owner; } catch (e) { accEl.placeholder = '웹 로그인 아이디 (예: jmin1318@naver.com)'; } } accCheck(true); })();
   async function accCheck(quiet) {
     try {
       const { owner, ids } = await _csOwners();
