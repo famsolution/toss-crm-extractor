@@ -123,6 +123,12 @@ async function _csWebPut(id, data) {
   await _fsFetch(`${CS_FS}/schedules/${id}?${mask}`, { method: 'PATCH', body: JSON.stringify({ fields: f }) });
   return id;
 }
+// 🚫 구글 캘린더에서 온 웹 일정을 지우면 웹이 다시 가져오지 않도록 users/{계정}.gcal_ignored 에 그 구글 일정 id 를 더함 (웹 jmin.js 와 같은 목록)
+async function _csGcalIgnore(owner, gev) {
+  if (!owner || !gev) return;
+  const doc = CS_FS.replace(/^https:\/\/firestore\.googleapis\.com\/v1\//, '') + '/users/' + encodeURIComponent(owner);
+  try { await _fsFetch(CS_FS + ':commit', { method: 'POST', body: JSON.stringify({ writes: [{ transform: { document: doc, fieldTransforms: [{ fieldPath: 'gcal_ignored', appendMissingElements: { values: [{ stringValue: String(gev) }] } }] } }] }) }); } catch (e) {}
+}
 async function _csWebDel(id) { try { await _fsFetch(`${CS_FS}/schedules/${id}`, { method: 'DELETE' }); } catch (e) { if (!/404/.test(e.message)) throw e; } }
 
 // ══════════════ 네이버 캘린더 (CalDAV) ══════════════
@@ -349,9 +355,9 @@ async function _csSyncSide(events, map, tomb, side) {
 function _csWebPass(events, map, tomb, ws) {
   return _csSyncSide(events, map, tomb, {
     key: 'w',
-    list: async () => (await _csWebList(ws.ids)).map(d => ({ id: d._id, extId: d.source === 'ext' && d.ext_id ? d.ext_id : 'w:' + d._id, ev: _csFromWeb(d), updatedAt: d.updated_at || 0, src: d.source })),
+    list: async () => (await _csWebList(ws.ids)).map(d => ({ id: d._id, extId: d.source === 'ext' && d.ext_id ? d.ext_id : 'w:' + d._id, ev: _csFromWeb(d), updatedAt: d.updated_at || 0, src: d.source, gev: d.google_event_id || '' })),
     put: async (e, r) => ({ id: await _csWebPut(r ? r.id : '', _csToWeb(e, ws.owner)) }),
-    del: async r => _csWebDel(r.id),
+    del: async r => { if (r && r.gev) await _csGcalIgnore(ws.owner, r.gev); return _csWebDel(r.id); },
     view: e => Object.assign({}, e, { title: String(e.title || e.customerName || e.type || '일정') }),
     pick: ev => ev,
     inScope: () => true,
