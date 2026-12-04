@@ -2051,7 +2051,12 @@
     if (a.startsWith('pp-')) { ppMode = a.slice(3); try { chrome.storage.local.set({ anno_pp_mode: ppMode }); } catch (x) {} renderBar(); toast('🎨 페인트프로로 보낼 때: ' + ({ ask: '매번 물어보기', with: '표시 포함', plain: '순서만 (표시 빼기)' })[ppMode]); return; }
     // TA(경고 상품) 화면으로 — 1차 상담 중이었으면 빠져나와 1차 상담 표시는 숨기고 TA 정보만
     const leaveConsult = () => { if (!inConsult()) return false; consultOn = false; if (CONSULT_TOOLS.test(mode)) mode = ''; clearSel(); closeEditor(); applyAll(); return true; };
-    if (a === 'ta') { taOpen = true; if (leaveConsult()) toast('⚠ TA 화면 — 1차 상담 표시는 숨겼습니다 (📊 1차 상담을 누르면 다시 보임)'); renderBar(); return; }
+    if (a === 'ta') {
+      taOpen = true; if (leaveConsult()) toast('⚠ TA 화면 — 1차 상담 표시는 숨겼습니다 (📊 1차 상담을 누르면 다시 보임)'); renderBar();
+      // ⚡ TA 를 누르면 바로 경고 상품 모으기 — 경고 표시가 다 그려지고 표가 준비될 때까지 잠깐 기다림
+      (async () => { for (let i = 0; i < 20; i++) { await new Promise(r => setTimeout(r, 250)); if (!applying && currentOrder().length && (warnKeys.size || orderKeys.size || i >= 6)) break; } if (taOpen && !inConsult()) warnLeft(); })();
+      return;
+    }
     if (a === 'warnleft') { if (leaveConsult()) renderBar(); warnLeft(); return; }
     if (a === 'warnside') { warnSide = warnSide === 'R' ? 'L' : 'R'; try { chrome.storage.local.set({ anno_warn_side: warnSide }); } catch (x) {} renderBar(); toast(`⚠ 경고 보험을 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 — '⚠ 경고 상품'을 누르세요`); return; }
     if (a === 'wsettings') { openWarnSettings(); return; }
