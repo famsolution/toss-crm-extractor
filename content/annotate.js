@@ -372,15 +372,26 @@
   // CI 특약 — 아래 '상품별 보장목록'의 표(보장·특약 어느 쪽이든 보이는 것)에 'CI' 낱말이 있으면 그 상품 이름을 기억
   const ciNames = new Set();
   const covText = new Map();   // 상품 이름 → 아래 '상품별 보장목록' 표 글자 (보이는 쪽, 한 번 본 건 기억)
+  const covRen = new Map();    // 상품 이름 → { silRen: 실비 대분류 갱신 특약 수, otherRen: 그 밖의 갱신 특약 수 }
   function scanCI() {
     document.querySelectorAll('table').forEach(t => {
       if (t.closest('[role="dialog"]') || t.closest('[data-tce-ui]')) return;
       const head = t.querySelector('tr'); if (!head || !/보장명/.test(head.textContent || '')) return;
       const tt = t.textContent || '';
+      // 🩺 갱신 특약을 보장 대분류로 나눠 셈 — '실비' 대분류의 갱신은 갱신으로 보지 않기 위해
+      const hd = Array.prototype.map.call(head.children, c => nsp(c.textContent));
+      const iCat = hd.findIndex(x => /^보장대분류$/.test(x)), iNm = hd.findIndex(x => /^보장명$/.test(x));
+      const rc = { silRen: 0, otherRen: 0 };
+      if (iCat >= 0 && iNm >= 0) Array.prototype.slice.call(t.querySelectorAll('tr'), 1).forEach(r => {
+        const cs = Array.prototype.filter.call(r.children, c => /^T[DH]$/.test(c.tagName)), off = cs.length - hd.length;
+        const cat = nsp((cs[iCat + off] || {}).textContent), nm = nsp((cs[iNm + off] || {}).textContent);
+        if (!/갱신/.test(nm.replace(/비갱신/g, ''))) return;
+        if (/^(실비|실손)/.test(cat)) rc.silRen++; else rc.otherRen++;
+      });
       // 카드 머리의 상품명 — 표 밖의 글자 중 위쪽 표 '보험명' 과 같은 것
       let card = t; while (card.parentElement && card.parentElement !== document.body && card.parentElement.querySelectorAll('table').length === 1) card = card.parentElement;
       const w = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
-      for (let x = w.nextNode(); x; x = w.nextNode()) { if (x.parentElement && x.parentElement.closest('table')) continue; const v = x.nodeValue.trim(); if (v.length >= 2) { const old = covText.get(v) || ''; if (!old.includes(tt)) covText.set(v, old + ' ' + tt); } }
+      for (let x = w.nextNode(); x; x = w.nextNode()) { if (x.parentElement && x.parentElement.closest('table')) continue; const v = x.nodeValue.trim(); if (v.length >= 2) { const old = covText.get(v) || ''; if (!old.includes(tt)) covText.set(v, old + ' ' + tt); if (rc.silRen || rc.otherRen) covRen.set(v, rc); } }
     });
   }
   function drawCI(el) {
@@ -865,7 +876,10 @@
               const num = s0 => { const m = String(s0).replace(/,/g, '').match(/\d+(?:\.\d+)?/); return m ? +m[0] : null; };
               const yrs = (() => { const ms = txt('payYears').match(/(\d+)\s*년/g); return ms ? Math.max(...ms.map(x => parseInt(x, 10))) : null; })();
               const ageY = (() => { const d = txt('age').match(/(\d{4})[-.\/](\d{1,2})[-.\/](\d{1,2})/); return d ? (Date.now() - new Date(+d[1], +d[2] - 1, +d[3])) / (365.25 * 864e5) : null; })();
-              const vals = { name, co: txt('co'), renew: txt('renew'), status: txt('status'), paying: txt('paying'), payYears: yrs, prem: num(txt('prem')), age: ageY,
+              // 🩺 갱신 특약이 모두 '실비' 대분류면(실비 특약만 갱신) 갱신으로 보지 않음 → 비갱신형으로 검사
+              let renewTxt = txt('renew');
+              { const rr = covRen.get(name); if (rr && rr.silRen && !rr.otherRen && /갱신/.test(renewTxt.replace(/비갱신/g, '')) && !/실손|실비/.test(nsp(name))) renewTxt = '비갱신형'; }
+              const vals = { name, co: txt('co'), renew: renewTxt, status: txt('status'), paying: txt('paying'), payYears: yrs, prem: num(txt('prem')), age: ageY,
                 cov: covText.get(name) || '', who: key && diff.has(key) ? 'other' : 'self', paid: num(txt('paid')), total: num(txt('total')) };
               const wo = data.warnOff || {};
               if (key && wo[key + '|*']) continue;   // 이 보험 경고 모두 해제
@@ -2348,6 +2362,7 @@
       const rest = numOf(ctext(cell)) || 0, P = numOf(get(/^월납보험료$/)), renew = get(/^갱신유무$/);
       if (!P || !/갱신/.test(renew) || /비갱신/.test(renew)) return { none: '갱신형 보험만 100세 예상액을 계산합니다' };
       if (/운전자/.test(nsp(get(/^보험명$/)))) return { none: '운전자보험은 갱신 예상액을 붙이지 않습니다' };
+      { const nm = get(/^보험명$/), rr = covRen.get(nm); if (rr && rr.silRen && !rr.otherRen && !/실손|실비/.test(nsp(nm))) return { none: '실비 특약만 갱신이라 갱신형으로 보지 않습니다' }; }
       const ys = (get(/납입기간/, true).match(/(\d+)\s*년/g) || []).map(x => parseInt(x, 10)); const C = ys.length ? Math.max(...ys) : 0;
       const ageM = (document.body.textContent || '').match(/보험\s*나이\s*(\d{1,3})\s*세/); const A = ageM ? +ageM[1] : null;
       const d = get(/^계약일$/).match(/(\d{4})[-.\/](\d{1,2})[-.\/](\d{1,2})/);
