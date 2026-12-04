@@ -1755,6 +1755,51 @@
   }
   // 경고 보험을 모을 쪽 — 'L' 왼쪽(기본) / 'R' 오른쪽
   let warnSide = 'L';
+  // ↹ 기본 정렬 — 다른 피보험자 보험(피보험자 이름순) → 본인 보험: 완납 → 실비 → 나머지 (각 묶음 안은 지금 순서)
+  function prodFacts() {
+    const scan = mainScan(), { parsed, keys } = scan, diff = diffKeysIn(scan), f = {};
+    keys.forEach(k => { f[k] = { other: diff.has(k), who: '', paid: false, sil: false }; });
+    for (const pt of parsed) pt.rows.forEach(({ p }) => {
+      const lab = nsp(p.label);
+      p.prod.forEach((c, i) => {
+        const k = keys[i], o = k && f[k]; if (!o) return;
+        const t = nsp(ctext(c)), t1 = nsp(String(ctext(c)).trim().split(/\n/)[0]);   // 첫 줄만 (차량번호 등 아래 줄 제외)
+        if (lab === '계약자/피보험자') { const m = t1.match(/^([^/]*)\/(.*)$/); if (m) o.who = m[2] === '본인' ? m[1] : m[2]; }
+        else if (lab === '피보험자') o.who = t;
+        else if (/^(납입여부|계약상태|납입상태)$/.test(lab) && /완납|납입완료|납입종료/.test(t)) o.paid = true;
+        else if (lab === '보험명') { if (/실손|실비/.test(t) || /실손의료|실비/.test(covText.get(ctext(c).trim()) || '')) o.sil = true; }
+      });
+    });
+    return f;
+  }
+  function baseOrder(list, facts) {
+    const f = facts || prodFacts(), at = k => list.indexOf(k);
+    const oth = list.filter(k => f[k] && f[k].other).sort((a, b) => (f[a].who || '').localeCompare(f[b].who || '', 'ko') || at(a) - at(b));
+    const self = list.filter(k => !(f[k] && f[k].other));
+    const g = k => f[k] && f[k].paid ? 0 : f[k] && f[k].sil ? 1 : 2;
+    return oth.concat(self.map(k => [k, g(k), at(k)]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(x => x[0]));
+  }
+  async function runOrder(target, okMsg) {
+    const cur = currentOrder();
+    if (target.join(',') === cur.join(',')) return 'same';
+    numBusy = true; replaying = true; numRoot && (numRoot.__sig = ''); drawNums();
+    let ok = false;
+    try {
+      ok = await fastOrder(target);
+      if (!ok) { for (let i = 0; i < target.length; i++) await moveKeyTo(target[i], i); ok = currentOrder().join(',') === target.join(','); }
+    } finally { replaying = false; numBusy = false; }
+    const now = currentOrder(); lastOrderSig = now.join(',');
+    if (ok) { snapshot(); data.order = now; await saveCustomer(); if (okMsg) toast(okMsg); }
+    else toast('⚠ 순서를 다 맞추지 못했습니다 — 다시 한 번 눌러 주세요');
+    numRoot && (numRoot.__sig = ''); drawNums(); renderBar();
+    return ok;
+  }
+  async function baseSort(why) {
+    const cur = currentOrder();
+    if (!cur.length) { toast('⚠ 표가 아직 다 그려지지 않았습니다 — 잠시 뒤 다시 눌러 주세요'); return; }
+    const r = await runOrder(baseOrder(cur), `↹ ${why || '정렬'} — 다른 피보험자(이름순) → 완납 → 실비 → 나머지 (Ctrl+Z 로 되돌리기)`);
+    if (r === 'same') toast(`↹ 이미 ${why || '정렬'} 순서입니다`);
+  }
   async function warnLeft(sideOverride) {
     const side = sideOverride || warnSide;
     const cur = currentOrder();
@@ -1763,11 +1808,12 @@
     const hsV = headerCells(); cur.forEach((k, i) => { if (orderKeys.has(k) && shownCell(hsV[i])) vw.add(k); });   // 년납·년납 특약 보험도 함께 모음
     // 과납입(25년↑) → 년납 → 년납 특약 → 그 밖의 경고 — 같은 묶음 안에서는 지금 순서 유지
     const w = cur.filter(k => vw.has(k)).map((k, i) => [k, orderKeys.get(k) || 9, i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(x => x[0]);
+    if (!w.length && side !== 'R') { const r = await runOrder(baseOrder(cur), '⚠ 경고 보험은 없습니다 — 다른 피보험자 → 완납 → 실비 순으로 정렬했습니다'); if (r === 'same') toast('이 고객은 경고가 붙은 보험이 없습니다'); return; }
     if (!w.length) { toast('이 고객은 경고가 붙은 보험이 없습니다'); return; }
     // 1차 상담(오른쪽): 맨 오른쪽 경고 묶음, 그 바로 왼쪽에 '확인'(치아보험) 묶음
     const ck = side === 'R' ? cur.filter((k, i) => !vw.has(k) && chkKeys.has(k) && shownCell(hsV[i])) : [];
     const rest = cur.filter(k => !vw.has(k) && !ck.includes(k));
-    const target = side === 'R' ? rest.concat(ck, w) : w.concat(rest);
+    const target = side === 'R' ? rest.concat(ck, w) : w.concat(baseOrder(rest));   // TA: 경고 다음은 다른 피보험자 → 완납 → 실비 → 나머지
     const sideT = side === 'R' ? '오른쪽' : '왼쪽';
     if (target.join(',') === cur.join(',')) { toast(`⚠ 경고 보험 ${w.length}개가 이미 ${sideT}에 모여 있습니다`); return; }
     numBusy = true; replaying = true; numRoot && (numRoot.__sig = ''); drawNums();
@@ -1924,6 +1970,19 @@
       .strip{position:absolute;right:0;bottom:calc(100% + 8px);animation:pin .16s ease}
       .tools{display:flex;gap:4px;padding:5px;background:rgba(255,255,255,.96);backdrop-filter:blur(14px);border-radius:16px;box-shadow:0 1px 2px rgba(17,24,39,.05),0 12px 32px rgba(17,24,39,.18),inset 0 0 0 1px rgba(17,24,39,.06)}
       .top{display:flex;gap:8px;align-items:center}
+      /* ↔ 뱃지 붙이는 중 오른쪽 — 번호 순서·다른 피보험자·정렬·되돌리기를 가로로 */
+      .qk{display:flex;align-items:center;gap:6px;height:38px;padding:0 8px;border-radius:99px;background:rgba(255,255,255,.96);box-shadow:0 1px 2px rgba(17,24,39,.06),0 8px 22px rgba(17,24,39,.14),inset 0 0 0 1px rgba(17,24,39,.06);white-space:nowrap;font-size:12.5px;color:#374151}
+      .qk .qs{width:1px;height:18px;background:rgba(25,33,61,.12);margin:0 2px}
+      .qk .ql{font-weight:600;color:#4B5563}
+      .qk .qc,.qk .qt{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:6px;height:28px;padding:0 9px;border-radius:8px;cursor:pointer;font-weight:600;color:#374151}
+      .qk .qc:hover,.qk .qt:hover{background:rgba(2,32,71,.06)}
+      .qk .qc.sel{background:rgba(2,32,71,.07)}
+      .qk .qc:disabled{opacity:.35;cursor:default}
+      .qk .qt s{position:relative;width:28px;height:16px;border-radius:99px;background:#D1D6DB;text-decoration:none;transition:background .15s}
+      .qk .qt s::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2);transition:transform .15s}
+      .qk .qt.sel s{background:#3182F6}
+      .qk .qt.sel s::after{transform:translateX(12px)}
+      .dock .qk{height:30px;background:transparent;box-shadow:none;padding:0 0 0 6px;font:500 13.5px/20px "Toss Product Sans",Tossface,-apple-system,BlinkMacSystemFont,"Pretendard","Malgun Gothic",sans-serif;color:rgba(28,31,39,.77)}
       .ta{border:0;height:38px;min-width:52px;padding:0 16px;border-radius:99px;font-weight:900;font-size:14px;letter-spacing:.5px;color:#fff;background:linear-gradient(135deg,#F43F5E,#E11D2E);cursor:pointer;box-shadow:0 8px 22px rgba(225,29,46,.4)}
       .ta:hover{filter:brightness(1.06)}
       .an{border:0;height:38px;padding:0 14px;border-radius:99px;font-weight:800;font-size:13px;color:#1F2937;background:#fff;cursor:pointer;white-space:nowrap;box-shadow:0 1px 2px rgba(17,24,39,.06),0 8px 22px rgba(17,24,39,.14),inset 0 0 0 1.5px #D1D5DB;margin-left:-4px}
@@ -1993,26 +2052,21 @@
           <div class="tip">칸 누르면 붙이기 · 끌면 옮기기<br>뱃지 누르면 선택 → <b>Del</b> 삭제 · 두 번 누르면 수정</div>
         </div>` : ''}
         <div class="top"><button class="pwr ${enabled ? 'on' : ''}" data-a="power" title="${enabled ? '표시 도구 끄기 — 경고·뱃지·형광펜 등을 모두 숨기고 원래 CRM 화면으로' : '표시 도구 켜기'}"><span class="kn"></span><b>${enabled ? 'ON' : 'OFF'}</b></button>${enabled && !taOpen ? '<button class="ta" data-a="ta" title="눌러서 경고 상품 보기">TA</button>' : ''}${enabled && taOpen ? `<button class="wb" data-a="warnleft" ${warnShownN ? '' : 'disabled'} title="화면에 보이는 경고 상품 ${warnShownN}개 — 누르면 표 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 (Ctrl+Z 로 되돌리기)">⚠ 경고 상품 <b>${warnShownN}개</b></button>` : ''}
-        ${enabled ? `<button class="an ${inConsult() ? 'sel' : ''}" data-a="analysis" title="1차 상담 도구 — 유지·경고·확인·주의 뱃지, 보험료 사선">📊 1차 상담</button>` : ''}${enabled ? '<button class="ws" data-a="wsettings" title="경고 조건 설정 (추가·수정·삭제)">⚙</button>' : ''}${enabled ? `<button class="fab ${mode ? 'on' : ''}" data-a="toggle"><i>${fabIcon}</i>${fabLabel}</button>` : '<span class="offl">표시 도구 꺼짐</span>'}</div>
-        ${barOpen ? `<div class="p">
+        ${enabled ? `<button class="an ${inConsult() ? 'sel' : ''}" data-a="analysis" title="1차 상담 도구 — 유지·경고·확인·주의 뱃지, 보험료 사선">📊 1차 상담</button>` : ''}${enabled ? '<button class="ws" data-a="wsettings" title="경고 조건 설정 (추가·수정·삭제)">⚙</button>' : ''}${enabled ? `<button class="fab ${mode ? 'on' : ''}" data-a="toggle"><i>${fabIcon}</i>${fabLabel}</button>` : '<span class="offl">표시 도구 꺼짐</span>'}${enabled && barOpen ? `<span class="qk">
+          <button class="qt ${numsOn ? 'sel' : ''}" data-a="nums" title="번호로 순서 바꾸기"><span>🔢 번호 순서</span><s></s></button>
+          <span class="qs"></span>
+          <span class="ql" title="계약자와 피보험자가 다른 보험 — 칸 오른쪽 클릭으로 분류 바꾸기">👥 다른 피보험자</span>
+          <span class="seg sm"><button data-a="dv-all" class="${!hideDiff ? 'sel' : ''}">전부</button><button data-a="dv-hide" class="${hideDiff === 'hide' ? 'sel' : ''}">빼기</button><button data-a="dv-only" class="${hideDiff === 'only' ? 'sel' : ''}">만 보기</button></span>
+          <button class="qc" data-a="basesort" title="다른 피보험자(이름순) → 본인 보험: 완납 → 실비 → 나머지">↹ 정렬</button>
+          <span class="qs"></span>
+          <button class="qc" data-a="undo" ${undo.length ? '' : 'disabled'} title="되돌리기 (Ctrl+Z)">↶</button><button class="qc" data-a="redo" ${redo.length ? '' : 'disabled'} title="다시 (Ctrl+Shift+Z)">↷</button>
+          <button class="qc ${moreOpen ? 'sel' : ''}" data-a="more">${moreOpen ? '접기 ▴' : '더보기 ▾'}</button></span>` : ''}</div>
+        ${barOpen && (!enabled || mode === 'hl' || moreOpen) ? `<div class="p">
           ${enabled ? `
           ${mode === 'hl' ? `
           <div class="r">${COLORS.map(c => `<button class="sw ${curColor === c.k ? 'sel' : ''}" data-a="c-${c.k}" title="${c.name}" style="background:${c.bg}"></button>`).join('')}
             <button data-a="c-x" class="sw er ${curColor === 'x' ? 'sel' : ''}" title="지우개 — 누른 칸의 색 지우기">🧽</button></div>
           <div class="tip">칸을 누르거나 <b>끌어서</b> 칠해요 · 줄 이름은 줄 전체<br>칠한 곳 <b>오른쪽 클릭</b> → 삭제${scope === 'all' ? ' · <b>모든 고객</b>' : ''}</div>` : ''}
-          ${mode === 'circle' ? `<div class="tip">'30년' 같은 글자를 누르면 <b>빨간 원</b> · 원을 누르면 선택 → <b>Del</b></div>` : ''}
-          ${mode === 'erase' ? `<div class="tip">지울 <b>뱃지·사선·원·형광펜</b>을 직접 누르면 그것만 지워요 · 줄 이름 칸을 누르면 그 줄 전체</div>` : ''}
-          ${mode === 'strike' ? `<div class="tip">보험료 칸을 누르면 <b>빨간 사선</b> · 사선을 누르면 선택 → <b>Del</b></div>` : ''}
-          ${mode === 'edit' ? `<div class="tip">칸을 누르고 입력 → <b>Enter</b> · 색은 칸 아래에서</div>` : ''}
-          ${!mode ? `<div class="tip">표를 눌러도 아무것도 바뀌지 않아요</div>` : ''}
-          <div class="hr"></div>
-          <button class="tg ${numsOn ? 'sel' : ''}" data-a="nums"><span>🔢 번호로 순서 바꾸기</span><s></s></button>
-          <div class="row2"><span title="계약자와 피보험자가 다른 보험">👥 다른 피보험자</span>
-            <div class="seg sm" title="계약자/피보험자 칸이나 보험 이름에서 오른쪽 클릭하면 직접 분류를 바꿀 수 있어요"><button data-a="dv-all" class="${!hideDiff ? 'sel' : ''}">전부</button><button data-a="dv-hide" class="${hideDiff === 'hide' ? 'sel' : ''}">빼기</button><button data-a="dv-only" class="${hideDiff === 'only' ? 'sel' : ''}">만 보기</button></div></div>
-          ${hideDiff ? '<div class="tip">분류가 틀리면 계약자/피보험자 칸 <b>오른쪽 클릭</b></div>' : ''}
-          <div class="hr"></div>
-          <div class="r ur"><button class="chip" data-a="undo" ${undo.length ? '' : 'disabled'} title="Ctrl+Z">↶ 되돌리기</button><button class="chip" data-a="redo" ${redo.length ? '' : 'disabled'} title="Ctrl+Shift+Z">↷ 다시</button>
-            <button class="more ${moreOpen ? 'sel' : ''}" data-a="more">${moreOpen ? '접기 ▴' : '더보기 ▾'}</button></div>
           ${moreOpen ? `<div class="mo">
             ${mode === 'hl' ? `<div class="row2"><span>형광펜 적용</span><div class="seg sm"><button data-a="s-one" class="${scope === 'one' ? 'sel' : ''}">이 고객</button><button data-a="s-all" class="${scope === 'all' ? 'sel' : ''}">모든 고객</button></div></div>` : ''}
             <button class="tg ${diffLeft ? 'sel' : ''}" data-a="diffleft"><span>다른 피보험자 보험 맨 왼쪽</span><s></s></button>
@@ -2057,10 +2111,11 @@
       (async () => { for (let i = 0; i < 20; i++) { await new Promise(r => setTimeout(r, 250)); if (!applying && currentOrder().length && (warnKeys.size || orderKeys.size || i >= 6)) break; } if (taOpen && !inConsult()) warnLeft(); })();
       return;
     }
+    if (a === 'basesort') { baseSort(); return; }
     if (a === 'warnleft') { if (leaveConsult()) renderBar(); warnLeft(); return; }
     if (a === 'warnside') { warnSide = warnSide === 'R' ? 'L' : 'R'; try { chrome.storage.local.set({ anno_warn_side: warnSide }); } catch (x) {} renderBar(); toast(`⚠ 경고 보험을 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 — '⚠ 경고 상품'을 누르세요`); return; }
     if (a === 'wsettings') { openWarnSettings(); return; }
-    if (a === 'analysis') { consultOn = true; mode = 'badge'; bdlHide = false; closeEditor(); barOpen = true; applyAll(); renderBar(); toast('📊 1차 상담 — 경고 상품을 오른쪽으로 모읍니다 · 뱃지(유지·경고·확인·주의)를 고르고 칸을 누르세요'); setTimeout(() => warnLeft('R'), 300); return; }
+    if (a === 'analysis') { consultOn = true; mode = 'badge'; bdlHide = false; closeEditor(); barOpen = true; applyAll(); renderBar(); toast('📊 1차 상담 — 뱃지(유지·경고·확인·주의)를 고르고 칸을 누르세요'); setTimeout(() => baseSort('1차 상담 정렬'), 300); return; }
     if (a === 'warn') { warnOn = !warnOn; try { chrome.storage.local.set({ anno_warn: warnOn }); } catch (x) {} applyAll(); renderBar(); return; }
     if (a === 'diffleft') { diffLeft = !diffLeft; try { chrome.storage.local.set({ anno_diff_left: diffLeft }); } catch (x) {} renderBar(); if (diffLeft) { autoFixes = 0; replayOrder(); } return; }
     if (a === 'dv-all' || a === 'dv-hide' || a === 'dv-only') {
