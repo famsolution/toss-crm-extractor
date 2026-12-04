@@ -259,6 +259,7 @@
     { id: 'renew', on: true, name: '갱신형 보험·특약', conds: [{ f: 'renew', op: 'has', v: '갱신형' }, { f: 'renew', op: 'not', v: '비갱신' }, { f: 'name', op: 'not', v: '실손, 실비' }], show: 'line', at: ['renew'] },
     { id: 'pay20', on: true, name: '납입기간 20년 초과', conds: [{ f: 'payYears', op: 'gt', v: '20' }], show: 'line', at: ['payYears'] },
     { id: 'ci', on: true, name: 'CI 특약', conds: [{ f: 'cov', op: 'has', v: 'CI' }], show: 'badge', at: ['name'], text: '⚠ CI', color: 'warn', count: true, numTag: 'CI' },
+    { id: 'living', on: true, name: 'CI보험 (리빙케어) 진단금', conds: [{ f: 'name', op: 'has', v: '리빙케어' }, { f: 'cov', op: 'has', v: '진단' }, { f: 'cov', op: 'not', v: 'CI' }], show: 'badge', at: ['name'], text: '⚠ CI', color: 'warn', count: true, numTag: 'CI' },
     { id: 'drv', on: true, name: '운전자·화재 보험료', conds: [{ f: 'name', op: 'has', v: '운전자, 화재, 하우스, 주택' }, { f: 'prem', op: 'ge', v: '15000' }], show: 'line', at: ['prem'] },
     { id: 'new100', on: true, name: '고액 신규 계약', conds: [{ f: 'prem', op: 'ge', v: '100000' }, { f: 'age', op: 'le', v: '3' }], show: 'line', at: ['prem', 'age'] },
     { id: 'x3', on: true, name: '갱신 인상 안내', conds: [{ f: 'renew', op: 'has', v: '갱신형 보험' }, { f: 'name', op: 'not', v: '실손, 실비' }], show: 'badge', at: ['prem'], text: '최대 3배 인상 예정', color: 'warn', count: false, big: true },
