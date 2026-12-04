@@ -1967,7 +1967,8 @@
       .pwr .kn{width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(17,24,39,.3);transition:transform .15s}
       .pwr.on{background:#10B981;color:#fff;flex-direction:row-reverse;padding:0 5px 0 11px}
       .offl{align-self:center;font-size:12.5px;font-weight:700;color:#6B7280;background:rgba(255,255,255,.92);padding:7px 11px;border-radius:999px;box-shadow:0 2px 8px rgba(17,24,39,.1)}
-      .strip{position:absolute;right:0;bottom:calc(100% + 8px);animation:pin .16s ease}
+      .strip{position:absolute;right:0;bottom:calc(100% + 8px);animation:pin .16s ease;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+      .dock .strip{align-items:flex-start}
       .tools{display:flex;gap:4px;padding:5px;background:rgba(255,255,255,.96);backdrop-filter:blur(14px);border-radius:16px;box-shadow:0 1px 2px rgba(17,24,39,.05),0 12px 32px rgba(17,24,39,.18),inset 0 0 0 1px rgba(17,24,39,.06)}
       .top{display:flex;gap:8px;align-items:center}
       /* ↔ 뱃지 붙이는 중 오른쪽 — 번호 순서·다른 피보험자·정렬·되돌리기를 가로로 */
@@ -1982,7 +1983,7 @@
       .qk .qt s::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2);transition:transform .15s}
       .qk .qt.sel s{background:#3182F6}
       .qk .qt.sel s::after{transform:translateX(12px)}
-      .dock .qk{height:30px;background:transparent;box-shadow:none;padding:0 0 0 6px;font:500 13.5px/20px "Toss Product Sans",Tossface,-apple-system,BlinkMacSystemFont,"Pretendard","Malgun Gothic",sans-serif;color:rgba(28,31,39,.77)}
+      .dock .qk{height:34px;padding:0 8px;font:500 13.5px/20px "Toss Product Sans",Tossface,-apple-system,BlinkMacSystemFont,"Pretendard","Malgun Gothic",sans-serif;color:rgba(28,31,39,.77)}
       .ta{border:0;height:38px;min-width:52px;padding:0 16px;border-radius:99px;font-weight:900;font-size:14px;letter-spacing:.5px;color:#fff;background:linear-gradient(135deg,#F43F5E,#E11D2E);cursor:pointer;box-shadow:0 8px 22px rgba(225,29,46,.4)}
       .ta:hover{filter:brightness(1.06)}
       .an{border:0;height:38px;padding:0 14px;border-radius:99px;font-weight:800;font-size:13px;color:#1F2937;background:#fff;cursor:pointer;white-space:nowrap;box-shadow:0 1px 2px rgba(17,24,39,.06),0 8px 22px rgba(17,24,39,.14),inset 0 0 0 1.5px #D1D5DB;margin-left:-4px}
@@ -2042,6 +2043,15 @@
             <button data-a="mode-circle" class="${mode === 'circle' ? 'sel' : ''}">${hkOf('mode-circle') ? `<em>${hkOf('mode-circle')}</em>` : ''}<i style="color:#EF4444;font-weight:900">◯</i>원</button>
             <button data-a="mode-erase" class="${mode === 'erase' ? 'sel' : ''}">${hkOf('mode-erase') ? `<em>${hkOf('mode-erase')}</em>` : ''}<i>🧽</i>지우기</button>
           </div>
+          <span class="qk">
+          <button class="qt ${numsOn ? 'sel' : ''}" data-a="nums" title="번호로 순서 바꾸기"><span>🔢 번호 순서</span><s></s></button>
+          <span class="qs"></span>
+          <span class="ql" title="계약자와 피보험자가 다른 보험 — 칸 오른쪽 클릭으로 분류 바꾸기">👥 다른 피보험자</span>
+          <span class="seg sm"><button data-a="dv-all" class="${!hideDiff ? 'sel' : ''}">전부</button><button data-a="dv-hide" class="${hideDiff === 'hide' ? 'sel' : ''}">빼기</button><button data-a="dv-only" class="${hideDiff === 'only' ? 'sel' : ''}">만 보기</button></span>
+          <button class="qc" data-a="basesort" title="다른 피보험자(이름순) → 본인 보험: 완납 → 실비 → 나머지">↹ 정렬</button>
+          <span class="qs"></span>
+          <button class="qc" data-a="undo" ${undo.length ? '' : 'disabled'} title="되돌리기 (Ctrl+Z)">↶</button><button class="qc" data-a="redo" ${redo.length ? '' : 'disabled'} title="다시 (Ctrl+Shift+Z)">↷</button>
+          <button class="qc ${moreOpen ? 'sel' : ''}" data-a="more">${moreOpen ? '접기 ▴' : '더보기 ▾'}</button></span>
         </div>` : ''}
         ${enabled && mode === 'badge' && !bdlHide ? `<div class="bdl">
           <div class="bdh"><b>🏷 뱃지</b><button class="x" data-a="bdl-x" title="닫기">✕</button></div>
@@ -2052,15 +2062,7 @@
           <div class="tip">칸 누르면 붙이기 · 끌면 옮기기<br>뱃지 누르면 선택 → <b>Del</b> 삭제 · 두 번 누르면 수정</div>
         </div>` : ''}
         <div class="top"><button class="pwr ${enabled ? 'on' : ''}" data-a="power" title="${enabled ? '표시 도구 끄기 — 경고·뱃지·형광펜 등을 모두 숨기고 원래 CRM 화면으로' : '표시 도구 켜기'}"><span class="kn"></span><b>${enabled ? 'ON' : 'OFF'}</b></button>${enabled && !taOpen ? '<button class="ta" data-a="ta" title="눌러서 경고 상품 보기">TA</button>' : ''}${enabled && taOpen ? `<button class="wb" data-a="warnleft" ${warnShownN ? '' : 'disabled'} title="화면에 보이는 경고 상품 ${warnShownN}개 — 누르면 표 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 (Ctrl+Z 로 되돌리기)">⚠ 경고 상품 <b>${warnShownN}개</b></button>` : ''}
-        ${enabled ? `<button class="an ${inConsult() ? 'sel' : ''}" data-a="analysis" title="1차 상담 도구 — 유지·경고·확인·주의 뱃지, 보험료 사선">📊 1차 상담</button>` : ''}${enabled ? '<button class="ws" data-a="wsettings" title="경고 조건 설정 (추가·수정·삭제)">⚙</button>' : ''}${enabled ? `<button class="fab ${mode ? 'on' : ''}" data-a="toggle"><i>${fabIcon}</i>${fabLabel}</button>` : '<span class="offl">표시 도구 꺼짐</span>'}${enabled && barOpen ? `<span class="qk">
-          <button class="qt ${numsOn ? 'sel' : ''}" data-a="nums" title="번호로 순서 바꾸기"><span>🔢 번호 순서</span><s></s></button>
-          <span class="qs"></span>
-          <span class="ql" title="계약자와 피보험자가 다른 보험 — 칸 오른쪽 클릭으로 분류 바꾸기">👥 다른 피보험자</span>
-          <span class="seg sm"><button data-a="dv-all" class="${!hideDiff ? 'sel' : ''}">전부</button><button data-a="dv-hide" class="${hideDiff === 'hide' ? 'sel' : ''}">빼기</button><button data-a="dv-only" class="${hideDiff === 'only' ? 'sel' : ''}">만 보기</button></span>
-          <button class="qc" data-a="basesort" title="다른 피보험자(이름순) → 본인 보험: 완납 → 실비 → 나머지">↹ 정렬</button>
-          <span class="qs"></span>
-          <button class="qc" data-a="undo" ${undo.length ? '' : 'disabled'} title="되돌리기 (Ctrl+Z)">↶</button><button class="qc" data-a="redo" ${redo.length ? '' : 'disabled'} title="다시 (Ctrl+Shift+Z)">↷</button>
-          <button class="qc ${moreOpen ? 'sel' : ''}" data-a="more">${moreOpen ? '접기 ▴' : '더보기 ▾'}</button></span>` : ''}</div>
+        ${enabled ? `<button class="an ${inConsult() ? 'sel' : ''}" data-a="analysis" title="1차 상담 도구 — 유지·경고·확인·주의 뱃지, 보험료 사선">📊 1차 상담</button>` : ''}${enabled ? '<button class="ws" data-a="wsettings" title="경고 조건 설정 (추가·수정·삭제)">⚙</button>' : ''}${enabled ? `<button class="fab ${mode ? 'on' : ''}" data-a="toggle"><i>${fabIcon}</i>${fabLabel}</button>` : '<span class="offl">표시 도구 꺼짐</span>'}</div>
         ${barOpen && (!enabled || mode === 'hl' || moreOpen) ? `<div class="p">
           ${enabled ? `
           ${mode === 'hl' ? `
