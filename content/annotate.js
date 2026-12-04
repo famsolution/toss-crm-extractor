@@ -1871,10 +1871,22 @@
     } catch (e) { return null; }
   }
   let dockSig = '';
+  // 🧭 메뉴에 붙었을 때 번호 순서·다른 피보험자 줄은 CRM 맨 위 '홈' 메뉴 바로 왼쪽에
+  function placeQk(docked) {
+    const q = barRoot && barRoot.querySelector('.qk'); if (!q) return;
+    let home = null;
+    if (docked) home = Array.prototype.find.call(document.querySelectorAll('nav a, header a'), a => a.textContent.trim() === '홈' && a.getBoundingClientRect().width > 0);
+    if (!home) { q.classList.remove('nav'); q.style.left = q.style.top = ''; return; }
+    q.classList.add('nav');
+    const r = home.getBoundingClientRect();
+    q.style.left = Math.max(8, Math.round(r.left - q.offsetWidth - 14)) + 'px';
+    q.style.top = Math.round(r.top + r.height / 2 - q.offsetHeight / 2) + 'px';
+  }
   function placeBar() {
     if (!barRoot) return;
     const w = barRoot.querySelector('.w'); if (!w) return;
     const d = navDock(), sig = d ? d.left + ',' + d.top : '';
+    placeQk(!!d);
     if (sig === dockSig && w.classList.contains('dock') === !!d) return;
     dockSig = sig;
     w.classList.toggle('dock', !!d);
@@ -1984,6 +1996,7 @@
       .qk .qt.sel s{background:#3182F6}
       .qk .qt.sel s::after{transform:translateX(12px)}
       .dock .qk{height:34px;padding:0 8px;font:500 13.5px/20px "Toss Product Sans",Tossface,-apple-system,BlinkMacSystemFont,"Pretendard","Malgun Gothic",sans-serif;color:rgba(28,31,39,.77)}
+      .dock .qk.nav,.qk.nav{position:fixed;z-index:2147483645;height:30px;padding:0 4px;background:transparent;box-shadow:none}
       .ta{border:0;height:38px;min-width:52px;padding:0 16px;border-radius:99px;font-weight:900;font-size:14px;letter-spacing:.5px;color:#fff;background:linear-gradient(135deg,#F43F5E,#E11D2E);cursor:pointer;box-shadow:0 8px 22px rgba(225,29,46,.4)}
       .ta:hover{filter:brightness(1.06)}
       .an{border:0;height:38px;padding:0 14px;border-radius:99px;font-weight:800;font-size:13px;color:#1F2937;background:#fff;cursor:pointer;white-space:nowrap;box-shadow:0 1px 2px rgba(17,24,39,.06),0 8px 22px rgba(17,24,39,.14),inset 0 0 0 1.5px #D1D5DB;margin-left:-4px}
@@ -2048,7 +2061,6 @@
           <span class="qs"></span>
           <span class="ql" title="계약자와 피보험자가 다른 보험 — 칸 오른쪽 클릭으로 분류 바꾸기">👥 다른 피보험자</span>
           <span class="seg sm"><button data-a="dv-all" class="${!hideDiff ? 'sel' : ''}">전부</button><button data-a="dv-hide" class="${hideDiff === 'hide' ? 'sel' : ''}">빼기</button><button data-a="dv-only" class="${hideDiff === 'only' ? 'sel' : ''}">만 보기</button></span>
-          <button class="qc" data-a="basesort" title="다른 피보험자(이름순) → 본인 보험: 완납 → 실비 → 나머지">↹ 정렬</button>
           <span class="qs"></span>
           <button class="qc" data-a="undo" ${undo.length ? '' : 'disabled'} title="되돌리기 (Ctrl+Z)">↶</button><button class="qc" data-a="redo" ${redo.length ? '' : 'disabled'} title="다시 (Ctrl+Shift+Z)">↷</button>
           <button class="qc ${moreOpen ? 'sel' : ''}" data-a="more">${moreOpen ? '접기 ▴' : '더보기 ▾'}</button></span>
@@ -2113,7 +2125,6 @@
       (async () => { for (let i = 0; i < 20; i++) { await new Promise(r => setTimeout(r, 250)); if (!applying && currentOrder().length && (warnKeys.size || orderKeys.size || i >= 6)) break; } if (taOpen && !inConsult()) warnLeft(); })();
       return;
     }
-    if (a === 'basesort') { baseSort(); return; }
     if (a === 'warnleft') { if (leaveConsult()) renderBar(); warnLeft(); return; }
     if (a === 'warnside') { warnSide = warnSide === 'R' ? 'L' : 'R'; try { chrome.storage.local.set({ anno_warn_side: warnSide }); } catch (x) {} renderBar(); toast(`⚠ 경고 보험을 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 — '⚠ 경고 상품'을 누르세요`); return; }
     if (a === 'wsettings') { openWarnSettings(); return; }
