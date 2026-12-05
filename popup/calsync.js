@@ -24,8 +24,8 @@ const _csMe = Math.random().toString(36).slice(2);   // 화면·백그라운드�
 function _csGet(keys) { return new Promise(r => { try { chrome.storage.local.get(keys, v => r(v || {})); } catch (e) { r({}); } }); }
 function _csSet(obj) { return new Promise(r => { try { chrome.storage.local.set(obj, () => r()); } catch (e) { r(); } }); }
 // 고객 동기화를 켰으면 일정도 웹과 맞춤 (따로 켜는 걸 놓쳐서 일정만 안 맞는 일이 없도록) — 일정만 끄려면 webOff
-async function csOptions() { const g = await _csGet([CS_KEYS.opt, 'custsync_opt']); const o = g[CS_KEYS.opt] || {}, co = g['custsync_opt'] || {}; return { web: !!o.web || (!!co.on && !o.webOff), naver: !!o.naver, hideName: !!o.hideName }; }
-async function csSetOptions(p) { if ('web' in p) p = Object.assign({ webOff: !p.web }, p); const o = Object.assign((await _csGet([CS_KEYS.opt]))[CS_KEYS.opt] || {}, p); await _csSet({ [CS_KEYS.opt]: o }); return o; }
+async function csOptions() { const g = await _csGet([CS_KEYS.opt, 'custsync_opt']); const o = g[CS_KEYS.opt] || {}, co = g['custsync_opt'] || {}; const web = !!o.web || (!!co.on && !o.webOff); return { web, google: (!!o.google || web) && !o.googleOff, naver: !!o.naver, hideName: !!o.hideName }; }
+async function csSetOptions(p) { if ('web' in p) p = Object.assign({ webOff: !p.web }, p); if ('google' in p) p = Object.assign({ googleOff: !p.google }, p); const o = Object.assign((await _csGet([CS_KEYS.opt]))[CS_KEYS.opt] || {}, p); await _csSet({ [CS_KEYS.opt]: o }); return o; }
 async function csState() { return (await _csGet([CS_KEYS.state]))[CS_KEYS.state] || {}; }
 async function _csSetState(p) { const s = Object.assign(await csState(), p); await _csSet({ [CS_KEYS.state]: s }); try { document.dispatchEvent(new Event('calsync-state')); } catch (e) {} }
 
@@ -391,14 +391,14 @@ async function _csNaverListAll(cal, auth) {
 
 // 네이버에서 읽은 일정 중 이미 다른 모양으로 있는 것은 빼고 가져옴:
 //   ① 고객의 다음 상담 예약과 같은 사람·같은 시각 (PC 에서 📞 예약으로 이미 보임)  ② 웹이 구글에서 가져온 같은 구글 일정
-async function _csNaverDupFilter(events, map) {
+async function _csNaverDupFilter(events, map, noGev) {
   const appt = new Set();
   try { (await vaultGet('customers') || []).forEach(c => { const d = _csApptDt(c['다음예약일시']); if (d && c['고객명']) appt.add(String(c['고객명']).replace(/\s+/g, '') + '|' + d.date + '|' + d.time); }); } catch (e) {}
   const gevs = new Set(events.filter(e => e.gev && !(map[e.id] && map[e.id].n)).map(e => e.gev));
   return x => {
     if (appt.has(_csPersonOf(x) + '|' + x.date + '|' + (x.time || ''))) return true;
     const g = /@google\.com$/i.test(x.uid || '') ? x.uid.replace(/@google\.com$/i, '') : '';
-    return !!(g && gevs.has(g));
+    return !!(g && !noGev && gevs.has(g));
   };
 }
 
@@ -447,6 +447,90 @@ async function _csApptPass(cal, auth, opt, nAll) {
   return (up || mv || del) ? `상담예약 ↑${up}${mv ? ' ↓' + mv : ''}${del ? ' ✕' + del : ''}` : '';
 }
 
+// ══════════════ 구글 캘린더 (웹 워크스페이스에 연동한 구글 계정) ══════════════
+//   구글 캘린더를 가운데에 둠: PC ↔ 구글 ↔ (네이버가 자체 구글 연동으로 보여 줌, 웹도 구글과 연동)
+//   토큰은 웹 워크스페이스의 구글 연동(서버에 저장된 갱신 토큰)으로 받음 — 이 PC 에 비밀번호를 두지 않음
+const CS_GFN = 'https://asia-northeast3-ympaint-86457.cloudfunctions.net/gcalToken';
+const CS_GCAL = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
+async function _csGToken(owner, force) {
+  const k = 'gcal_tok', cur = (await _csGet([k]))[k];
+  if (!force && cur && cur.o === owner && cur.exp > Date.now() + 60000) return cur.t;
+  const r = await _csTFetch(CS_GFN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: owner }) });
+  if (r.status === 404 || r.status === 401) { const e = new Error('구글 연동이 필요합니다 — 웹 워크스페이스 사이드바 🔗 Google 패널에서 구글 계정을 (다시) 연동해 주세요'); e.fatal = true; throw e; }
+  if (!r.ok) throw new Error('구글 토큰 받기 실패 (' + r.status + ')');
+  const d = await r.json();
+  await _csSet({ [k]: { o: owner, t: d.access_token, exp: Date.now() + (d.expires_in || 3600) * 1000 } });
+  return d.access_token;
+}
+async function _csG(owner, url, opt) {
+  for (let i = 0; i < 2; i++) {
+    const t = await _csGToken(owner, i > 0);
+    const r = await _csTFetch(url, Object.assign({}, opt, { headers: Object.assign({ Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, (opt || {}).headers || {}) }));
+    if (r.status === 401 && i === 0) continue;
+    return r;
+  }
+}
+function _csGTime(st) {   // 구글 시작 시각 → 한국 날짜·시간
+  if (!st) return null;
+  if (st.date) return { date: st.date, time: '' };
+  const t = Date.parse(st.dateTime); if (isNaN(t)) return null;
+  const k = new Date(t + 9 * 3600e3).toISOString();
+  return { date: k.slice(0, 10), time: k.slice(11, 16) };
+}
+async function _csGList(owner) {
+  const lo = new Date(Date.now() - 60 * 864e5).toISOString(), hi = new Date(Date.now() + 365 * 864e5).toISOString();
+  const out = []; let page = '';
+  for (let i = 0; i < 10; i++) {
+    const u = `${CS_GCAL}?singleEvents=true&maxResults=2500&timeMin=${encodeURIComponent(lo)}&timeMax=${encodeURIComponent(hi)}${page ? '&pageToken=' + encodeURIComponent(page) : ''}`;
+    const r = await _csG(owner, u, { method: 'GET' });
+    if (r.status === 403) { const e = new Error('구글 캘린더 읽기 권한이 없습니다 — 웹 워크스페이스에서 구글을 다시 연동해 주세요'); e.fatal = true; throw e; }
+    if (!r.ok) throw new Error('구글 캘린더 읽기 실패 (' + r.status + ')');
+    const d = await r.json();
+    (d.items || []).forEach(x => out.push(x));
+    if (!d.nextPageToken) break; page = d.nextPageToken;
+  }
+  return out;
+}
+function _csGBody(e, opt) {
+  const t = _csOutTitle(e, opt), b = { summary: t, description: String(e.memo || ''), extendedProperties: { private: { sdh_id: String(e.id) } } };
+  if (e.time) {
+    const [h, m] = e.time.split(':').map(Number);
+    const end = new Date(Date.UTC(+e.date.slice(0, 4), +e.date.slice(5, 7) - 1, +e.date.slice(8, 10), h + 1, m)).toISOString();
+    b.start = { dateTime: `${e.date}T${e.time}:00`, timeZone: 'Asia/Seoul' };
+    b.end = { dateTime: `${end.slice(0, 10)}T${end.slice(11, 16)}:00`, timeZone: 'Asia/Seoul' };
+  } else {
+    const n = new Date(Date.UTC(+e.date.slice(0, 4), +e.date.slice(5, 7) - 1, +e.date.slice(8, 10) + 1)).toISOString().slice(0, 10);
+    b.start = { date: e.date }; b.end = { date: n };
+  }
+  return b;
+}
+function _csGooglePass(events, map, tomb, owner, opt, skip) {
+  const byGev = {}; events.forEach(e => { if (e.gev) byGev[e.gev] = e.id; });   // 웹이 구글에서 가져온 일정 = 같은 구글 일정 → 짝으로
+  return _csSyncSide(events, map, tomb, {
+    key: 'g',
+    list: async () => (await _csGList(owner)).filter(x => x.status !== 'cancelled').map(x => {
+      const w = _csGTime(x.start); if (!w) return null;
+      const pp = (x.extendedProperties && x.extendedProperties.private) || {};
+      if (pp.crm_customer_id) return null;   // 웹이 올린 고객 상담 예약 — PC 에서는 📞 예약으로 이미 보임
+      const ev = { title: String(x.summary || '(제목 없음)'), date: w.date, time: w.time, memo: String(x.description || ''), type: /상담|1차|2차|가설계|TA|보장분석/.test(x.summary || '') ? '상담' : '기타', done: false, gev: x.id };
+      if (!pp.sdh_id && skip(Object.assign({ uid: x.id + '@google.com' }, ev))) return null;
+      return { id: x.id, ro: !!x.recurringEventId, extId: pp.sdh_id || byGev[x.id] || 'g:' + x.id, ev, updatedAt: Date.parse(x.updated) || 0 };
+    }).filter(Boolean),
+    put: async (e, r) => {
+      const res = await _csG(owner, r ? `${CS_GCAL}/${encodeURIComponent(r.id)}` : CS_GCAL, { method: r ? 'PATCH' : 'POST', body: JSON.stringify(_csGBody(e, opt)) });
+      if (res.status === 404 && r) return null;
+      if (!res.ok) throw new Error('구글 캘린더 저장 실패 (' + res.status + ')');
+      const d = await res.json(); if (!e.gev) e.gev = d.id;
+      return { id: d.id, mut: true };
+    },
+    del: async r => { const res = await _csG(owner, `${CS_GCAL}/${encodeURIComponent(r.id)}`, { method: 'DELETE' }); if (!res.ok && res.status !== 404 && res.status !== 410) throw new Error('구글 일정 삭제 실패 (' + res.status + ')'); },
+    view: e => Object.assign({}, e, { title: _csOutTitle(e, opt) }),
+    pick: (ev, e) => ({ title: e && ev.title === _csOutTitle(e, opt) ? e.title : ev.title, date: ev.date, time: ev.time, memo: ev.memo, type: e && e.type || ev.type, done: e ? e.done : false, gev: ev.gev }),
+    inScope: e => _csInWindow(e.date),
+    newId: r => 'g:' + r.id
+  });
+}
+
 // ══════════════ 한 번 맞추기 ══════════════
 // 한 쪽(웹 또는 네이버)과 금고 일정을 맞춘다. side 객체가 그 쪽의 읽기/쓰기를 맡는다.
 async function _csSyncSide(events, map, tomb, side) {
@@ -471,6 +555,7 @@ async function _csSyncSide(events, map, tomb, side) {
       if (!side.inScope(e)) continue;
       let res; try { res = await side.put(e, null); } catch (err) { if (err.fatal) throw err; fails.push(err.message || String(err)); continue; }
       if (!res) continue;
+      if (res.mut) changed = true;
       lk[L] = res.id; if (res.etag !== undefined) lk.ne = res.etag; lk[H] = _csSig(side.view ? side.view(e) : e); pushed++; continue;
     }
     lk[L] = r.id; if (r.etag !== undefined && !lk.ne) lk.ne = r.etag;
@@ -483,7 +568,7 @@ async function _csSyncSide(events, map, tomb, side) {
     else if (extChanged && !remChanged) pushIt = true;
     else if (!extChanged && remChanged) pushIt = false;
     else pushIt = (e._u || 0) > (r.updatedAt || 0);
-    if (pushIt) { let res; try { res = await side.put(e, r); } catch (err) { if (err.fatal) throw err; fails.push(err.message || String(err)); continue; } if (!res) continue; lk[L] = res.id; if (res.etag !== undefined) lk.ne = res.etag; lk[H] = es; pushed++; }
+    if (pushIt) { let res; try { res = await side.put(e, r); } catch (err) { if (err.fatal) throw err; fails.push(err.message || String(err)); continue; } if (!res) continue; if (res.mut) changed = true; lk[L] = res.id; if (res.etag !== undefined) lk.ne = res.etag; lk[H] = es; pushed++; }
     else { Object.assign(e, side.pick(r.ev, e)); lk[H] = rs; if (r.etag !== undefined) lk.ne = r.etag; pulled++; changed = true; }
   }
   // ② 이쪽에서 지운 일정 → 원격도 지움
@@ -567,7 +652,7 @@ function _csDedupe(events, map) {
   let removed = 0;
   groups.forEach(list => {
     if (list.length < 2) return;
-    const links = e => Object.keys((map[e.id] || {})).filter(x => x === 'w' || x === 'n').length;
+    const links = e => Object.keys((map[e.id] || {})).filter(x => x === 'w' || x === 'n' || x === 'g').length;
     list.sort((a, b) => links(b) - links(a) || (a.created || 0) - (b.created || 0));
     const keep = list[0];
     list.slice(1).forEach(d => {
@@ -597,7 +682,17 @@ async function _csSyncRun(opt, o, report) {
         await _csSetState({ webAt: Date.now(), webErr: '' });
       } catch (e) { await _csSetState({ webErr: String(e.message || e) }); report.push('웹 실패: ' + (e.message || e)); }
     }
-    if (o.naver) {
+    if (o.google && webSide) {
+      try {
+        const skip = await _csNaverDupFilter(events, map, true);
+        const g = await _csGooglePass(events, map, tomb, webSide.owner, o, skip);
+        changed = changed || g.changed;
+        report.push(`구글 ↑${g.pushed} ↓${g.pulled}${g.removed ? ' ✕' + g.removed : ''}${g.fails.length ? ` (실패 ${g.fails.length}건: ${g.fails[0]})` : ''}`);
+        if (g.changed || g.pushed) { try { const w2 = await _csWebPass(events, map, tomb, webSide); if (wr) ['pushed', 'pulled', 'removed'].forEach(k => { wr[k] += w2[k]; }); } catch (e) {} }   // 구글에서 들어온 변경을 웹에도 바로
+        await _csSetState({ gAt: Date.now(), gErr: '' });
+      } catch (e) { await _csSetState({ gErr: String(e.message || e) }); report.push('구글 실패: ' + (e.message || e)); }
+    }
+    if (o.naver && !o.google) {   // 구글을 쓰면 네이버는 네이버 자체 구글 연동으로 보이므로 따로 맞추지 않음 (겹침 방지)
       try {
         const c = await _csNaverCred();
         if (!c) throw new Error(`🔑 비번에 '${CS_NAVER_LABEL}' 계정이 없습니다`);

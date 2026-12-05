@@ -124,11 +124,12 @@ async function wsRenderSyncSt() {
   const el = document.getElementById('calSyncSt'); if (!el || typeof csOptions !== 'function') return;
   const o = await csOptions(), st = await csState();
   const parts = [];
-  if (!o.web && !o.naver) { el.textContent = '🔄 웹·네이버 동기화 꺼짐 (설정에서 켜기)'; el.className = 'ws-syncst off'; return; }
+  if (!o.web && !o.naver && !o.google) { el.textContent = '🔄 웹·네이버 동기화 꺼짐 (설정에서 켜기)'; el.className = 'ws-syncst off'; return; }
   if (o.web) parts.push(st.webErr ? '🌐 ⚠ ' + st.webErr : '🌐 ' + (st.webAt ? '✓' : '대기'));
-  if (o.naver) parts.push(st.naverErr ? '🟢 ⚠ ' + st.naverErr : '🟢 ' + (st.naverAt ? '✓' : '대기'));
+  if (o.google) parts.push(st.gErr ? '📅 ⚠ ' + st.gErr : '📅 ' + (st.gAt ? '✓' : '대기'));
+  if (o.naver && !o.google) parts.push(st.naverErr ? '🟢 ⚠ ' + st.naverErr : '🟢 ' + (st.naverAt ? '✓' : '대기'));
   el.textContent = '🔄 ' + parts.join(' · ');
-  el.className = 'ws-syncst' + ((o.web && st.webErr) || (o.naver && st.naverErr) ? ' err' : '');
+  el.className = 'ws-syncst' + ((o.web && st.webErr) || (o.google && st.gErr) || (o.naver && !o.google && st.naverErr) ? ' err' : '');
 }
 function _wsMatch(e, q) { return [e.title, e.customerName, e.memo, e.type].join(' ').toLowerCase().includes(q.toLowerCase()); }
 
@@ -345,7 +346,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const csRender = async () => {
     const o = await csOptions(), st = await csState();
     const t = x => x ? new Date(x).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' }) : '';
-    document.getElementById('csWeb').checked = o.web; document.getElementById('csNaver').checked = o.naver; document.getElementById('csHide').checked = o.hideName;
+    document.getElementById('csWeb').checked = o.web; document.getElementById('csNaver').checked = o.naver; document.getElementById('csGoogle').checked = o.google;
+    const gs = document.getElementById('csGoogleSt'); gs.textContent = !o.google ? '' : st.gErr ? '⚠ ' + st.gErr : st.gAt ? '✓ ' + t(st.gAt) : '대기 중'; gs.className = 'cs-st' + (o.google && st.gErr ? ' err' : ''); document.getElementById('csHide').checked = o.hideName;
     const w = document.getElementById('csWebSt'), n = document.getElementById('csNaverSt');
     w.textContent = !o.web ? '' : st.webErr ? '⚠ ' + st.webErr : st.webAt ? '✓ ' + t(st.webAt) : '대기 중'; w.className = 'cs-st' + (o.web && st.webErr ? ' err' : '');
     const co = await cusOptions(), cst = await cusState(), cu = document.getElementById('cusSt');
@@ -360,6 +362,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (el.checked) { await csSync({ interactive: true }); csRender(); }
   };
   document.getElementById('csWeb').onchange = e => csToggle('web', e.target, '웹 워크스페이스와 일정을 서로 맞춥니다.\n\n이 PC 의 일정(고객 이름 포함)이 웹 워크스페이스 서버에 저장되고, 웹 캘린더에서도 보이고 고칠 수 있게 됩니다.\n\n켤까요?');
+  document.getElementById('csGoogle').onchange = e => csToggle('google', e.target, '웹 워크스페이스에 연동한 구글 캘린더와 일정을 서로 맞춥니다.\n\n이 PC 의 일정(고객 이름 포함)이 구글 캘린더에 저장되고, 구글 캘린더(와 네이버의 구글 연동 캘린더) 일정이 이 PC·웹으로 들어옵니다.\n\n켤까요?');
   document.getElementById('csNaver').onchange = e => csToggle('naver', e.target, '네이버 캘린더와 일정을 서로 맞춥니다.\n\n이 PC 의 일정(고객 이름 포함)이 네이버 캘린더에 저장되고, 핸드폰 네이버 캘린더에서도 보입니다.\n(이름을 가리려면 아래 「고객 이름을 가려서」 도 켜세요)\n\n켤까요?');
   document.getElementById('csHide').onchange = e => csToggle('hideName', e.target);
   document.getElementById('cusOn').onchange = async e => {
