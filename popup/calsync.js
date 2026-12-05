@@ -404,6 +404,55 @@ async function _csNaverDupFilter(events, map, noGev) {
   };
 }
 
+// 📥 네이버에서 다른 사람이 넣어 둔 상담 일정 → 고객의 다음 상담 예약 (날짜·시간·고객명·상담 단계)
+//   같은 이름의 고객이 있으면 예약 시간·단계를 바꾸고, 없으면 새 고객으로 만듦 (→ 고객 동기화로 웹 워크스페이스까지).
+//   한 번 받아 온 일정은 네이버에서 바뀔 때만 다시 반영 (이쪽에서 고친 내용을 덮어쓰지 않게).
+const CS_IMP_KEY = 'calsync_consult_imp';
+async function _csConsultImport(nAll) {
+  if (typeof vaultGet !== 'function') return '';
+  const list = await vaultGet('customers'); if (!Array.isArray(list)) return '';
+  const imp = (await _csGet([CS_IMP_KEY]))[CS_IMP_KEY] || {};
+  const now = Date.now(), lo = now - 14 * 864e5, hi = now + 170 * 864e5;
+  const byName = {};
+  nAll.forEach(x => {
+    if (/^sdh-/.test(x.uid || '')) return;   // 확장이 올린 것
+    const pc = _csParseConsult(x.title); if (!pc || !x.date) return;
+    const t = Date.parse(x.date); if (isNaN(t) || t < lo || t > hi) return;
+    const key = (x.uid || x.href) + '@' + x.date, dt = x.date + (x.time ? ' ' + x.time : '');
+    if (imp[key] === dt + '|' + pc.stage) return;   // 이미 받아 온 그대로
+    (byName[pc.name] = byName[pc.name] || []).push({ key, dt, stage: pc.stage, t: Date.parse(x.date + 'T' + (x.time || '00:00')) });
+  });
+  let upd = 0, add = 0;
+  const today = new Date(now + 9 * 3600e3).toISOString().slice(0, 10);
+  for (const name of Object.keys(byName)) {
+    const evs = byName[name].sort((a, b) => a.t - b.t);
+    const fut = evs.filter(e => e.dt.slice(0, 10) >= today);
+    const pick = fut[0] || evs[evs.length - 1];
+    const cands = list.filter(c => String(c['고객명'] || '').replace(/\s+/g, '') === name)
+      .sort((a, b) => String(b['수정일'] || '').localeCompare(String(a['수정일'] || '')));
+    const c = cands[0];
+    const cur = c ? String(c['다음예약일시'] || '').replace('T', ' ').slice(0, 16) : '';
+    if (c) {
+      // 이미 더 가까운 다음 예약이 있으면 그대로 (지난 일정은 예약이 비었거나 더 옛날일 때만)
+      const curT = cur ? Date.parse(cur.replace(' ', 'T')) : NaN;
+      const pickFuture = pick.dt.slice(0, 10) >= today;
+      // 기존 고객은 앞으로의 일정만 반영 (지난 일정으로 단계·예약을 되돌리지 않음), 같은 시각 같은 단계가 이미 있으면 그대로
+      const same = evs.some(e => e.dt === cur && e.stage === String(c['상담단계'] || ''));
+      const better = !same && pickFuture && (!cur || isNaN(curT) || curT < now || pick.t <= curT);
+      if (better && (cur !== pick.dt || String(c['상담단계'] || '') !== pick.stage)) { c['다음예약일시'] = pick.dt; c['상담단계'] = pick.stage; c['수정일'] = new Date(now + 9 * 3600e3).toISOString().replace('T', ' ').slice(0, 16); c._u = now; upd++; }
+    } else {
+      list.push({ id: 'u' + now.toString(36) + Math.random().toString(36).slice(2, 7), '고객명': name, '상담단계': pick.stage, '다음예약일시': pick.dt,
+        '메모': '네이버 캘린더 일정에서 가져옴', '등록일': new Date(now + 9 * 3600e3).toISOString().replace('T', ' ').slice(0, 16), '수정일': new Date(now + 9 * 3600e3).toISOString().replace('T', ' ').slice(0, 16), _u: now });
+      add++;
+    }
+    evs.forEach(e => { imp[e.key] = e.dt + '|' + e.stage; });
+  }
+  Object.keys(imp).forEach(k => { const d = Date.parse(k.split('@').pop()); if (!isNaN(d) && d < now - 60 * 864e5) delete imp[k]; });
+  await _csSet({ [CS_IMP_KEY]: imp });
+  if (upd || add) await vaultPut('customers', list);
+  return (upd || add) ? `네이버 상담 일정 → 고객 예약 ${upd ? '바뀜 ' + upd : ''}${upd && add ? ' · ' : ''}${add ? '새 고객 ' + add : ''}` : '';
+}
+
 // 📞 고객의 '다음 상담 예약'(웹 워크스페이스의 상담 일정, 구글 캘린더와 이어진 것 포함) → 네이버 캘린더
 //   고객마다 네이버 일정 하나(UID sdh-appt-고객id). 네이버에서 시간을 옮기면 고객의 다음예약일시도 바뀜(→ 고객 동기화로 웹까지).
 //   네이버에서 지우면 그 예약 시간이 바뀌기 전까지 다시 만들지 않음.
@@ -594,6 +643,7 @@ async function _csBridge(owner, cal, auth, nAll) {
   for (const [uid, x] of N) {
     if (/^sdh-/.test(uid) || /@google\.com$/i.test(uid) || x.rrule || x.rid) continue;
     const k = 'n|' + uid, m = gm[k]; seenN.add(k);
+    if (!m && _csParseConsult(x.title)) continue;   // 상담 일정 → 고객 예약으로 받아 옴 (구글엔 웹이 고객 예약으로 올림)
     if (!_gnWin(x.date) && !m) continue;
     try {
       // 예전(네이버 직접 동기화)에 PC 로 들어와 구글에 올라간 같은 일정도 짝으로
@@ -766,9 +816,25 @@ async function csSync(opt) {
 // 🔗 같은 일정 하나로 — 같은 이름(고객 이름, 없으면 제목에서 '[..]·님·상담' 등을 뺀 이름) + 같은 날짜·시각
 //   남길 일정: 다른 곳(웹·네이버)과 더 많이 이어진 것 → 먼저 만든 것. 메모는 합치고 비어 있는 칸은 채움.
 //   뺀 일정은 이 PC 에서 지워지고, 다음 단계(②)에서 그 짝인 웹·네이버 일정도 지워진다.
+// 📋 일정 제목에서 고객 이름·상담 단계 읽기 (다른 사람이 네이버에 넣어 둔 상담 일정 형식)
+//   [단계] 이름 · [TA] 윤문한 · 1시 20분 최가은 1차 · 6시 반 신지예 1차 · 12시 황옥 1차 · 김해진님 대면 일정 · 홍길동 2차 상담
+function _csParseConsult(title) {
+  let t = String(title || '').trim(); if (!t) return null;
+  let stage = '';
+  const br = t.match(/^\s*\[([^\]]{1,10})\]\s*/); if (br) { stage = br[1].trim(); t = t.slice(br[0].length); }
+  t = t.replace(/^(오전|오후)?\s*\d{1,2}\s*시(\s*(\d{1,2}\s*분|반))?\s*/, '').replace(/^\d{1,2}:\d{2}\s*/, '');
+  const st = t.match(/\s(\d+\s*차|가설계|보장분석|TA|대면|청약|재상담)(\s*(상담|미팅|일정))?\s*$/i);
+  if (st) { stage = stage || st[1].replace(/\s+/g, ''); t = t.slice(0, st.index); }
+  else if (/\s*(대면|상담|미팅|통화|방문)\s*(일정)?\s*$/.test(t)) { const m = t.match(/\s*(대면|상담|미팅|통화|방문)\s*(일정)?\s*$/); if (!stage && m[1] === '대면') stage = '대면'; t = t.slice(0, m.index); }
+  t = t.replace(/님\s*$/, '').trim();
+  if (!/^[가-힣]{2,4}\d?$/.test(t.replace(/\s+/g, ''))) return null;   // 사람 이름처럼 보일 때만
+  if (!stage) return null;                                              // 상담 단계가 보이는 일정만 상담으로
+  return { name: t.replace(/\s+/g, ''), stage };
+}
 function _csPersonOf(e) {
   const n = String(e.customerName || '').replace(/\s+/g, '');
   if (n) return n;
+  const pc = _csParseConsult(e.title); if (pc) return pc.name;
   return String(e.title || '').replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').replace(/님|고객|상담|통화|전화|미팅|방문|예약|\d+\s*차/g, ' ').replace(/[^0-9A-Za-z가-힣]/g, '');
 }
 function _csDedupe(events, map) {
@@ -829,6 +895,7 @@ async function _csSyncRun(opt, o, report) {
         if (!webSide) throw new Error('웹 워크스페이스 계정을 먼저 확인해야 네이버를 구글과 맞출 수 있습니다');
         const cal = await _csNaverCalAny(c), auth = await _csAuthFor(c);
         let nAll = await _csNaverListAll(cal, auth);
+        try { const im = await _csConsultImport(nAll); if (im) report.push(im); } catch (e) { report.push('네이버 상담 일정 받기 실패: ' + (e.message || e)); }
         try { const a = await _csApptPass(cal, auth, o, nAll); if (a) report.push(a); } catch (e) { report.push('네이버 상담예약 실패: ' + (e.message || e)); }
         nAll = await _csNaverListAll(cal, auth);
         const b = await _csBridge(webSide.owner, cal, auth, nAll);
