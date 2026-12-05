@@ -97,9 +97,9 @@ function wsRenderCal() {
     const key = _wsYmd(d), md = key.slice(5, 7) + key.slice(8, 10);
     const evs = byDay[key] || [], bs = births[md] || [];
     const cls = ['ws-day', d.getMonth() !== m ? 'out' : '', key === today ? 'today' : '', key === _wsSel ? 'sel' : '', d.getDay() === 0 ? 'sun' : '', d.getDay() === 6 ? 'sat' : ''].join(' ');
-    const chips = bs.map(c => `<div class="ws-chip bday" data-cust="${_wsEsc(c.id)}" title="${_wsEsc(c['고객명'])} 생일 — 누르면 고객·건강상태 수정">🎂 ${_wsEsc(c['고객명'])}</div>`).join('') +
+    const chips = bs.map(c => `<div class="ws-chip bday" data-cust="${_wsEsc(c.id)}" data-cname="${_wsEsc(c['고객명'])}" title="${_wsEsc(c['고객명'])} 생일 — 누르면 고객·건강상태 수정">🎂 ${_wsEsc(c['고객명'])}</div>`).join('') +
       evs.slice(0, 4).map(e => { const t = _wsType(e.type);
-        if (e.kind) return `<div class="ws-chip ${e.kind}" data-cust="${_wsEsc(e.customerId)}" title="${_wsEsc(e.title)} — 누르면 고객 열기">${e.kind === 'appt' ? '📞 ' : ''}${e.time ? `<b>${_wsEsc(e.time)}</b> ` : ''}${_wsEsc(e.customerName)} <span class="ws-rd">${_wsEsc(e.rd || e.round + '차 상담')}</span></div>`;
+        if (e.kind) return `<div class="ws-chip ${e.kind}" data-cust="${_wsEsc(e.customerId)}" data-cname="${_wsEsc(e.customerName)}" title="${_wsEsc(e.title)} — 누르면 고객 열기">${e.kind === 'appt' ? '📞 ' : ''}${e.time ? `<b>${_wsEsc(e.time)}</b> ` : ''}${_wsEsc(e.customerName)} <span class="ws-rd">${_wsEsc(e.rd || e.round + '차 상담')}</span></div>`;
         const rd = e.customerId && e.type === '상담' && _wsRoundCache[e.id] ? ` <span class="ws-rd">${_wsRoundCache[e.id]}차</span>` : '';
         return `<div class="ws-chip${e.done ? ' done' : ''}" data-ev="${e.id}" style="background:${t.bg};color:${t.c}">${e.time ? `<b>${_wsEsc(e.time)}</b> ` : ''}${_wsLinkIn(e.title || e.customerName || e.type, e.customerName, _wsCustOf(e))}${rd}</div>`; }).join('') +
       (evs.length > 4 ? `<div class="ws-more">+${evs.length - 4}개 더</div>` : '');
@@ -112,7 +112,7 @@ function wsRenderCal() {
 // 👤 일정에 붙은 고객 — 고객 id 가 없으면 이름으로 찾음
 function _wsCustOf(e) { if (!e) return ''; if (e.customerId) return e.customerId; const c = _wsFindCust(e.customerName); return c && c.id || ''; }
 // 고객명을 누르면 그 고객의 고객·건강상태 수정 화면이 열리도록 링크로 감쌈
-function _wsNameLink(name, id) { return id ? `<span class="ws-cname" data-cust="${_wsEsc(id)}" title="누르면 ${_wsEsc(name)} 고객·건강상태 수정">${_wsEsc(name)}</span>` : _wsEsc(name); }
+function _wsNameLink(name, id) { return id ? `<span class="ws-cname" data-cust="${_wsEsc(id)}" data-cname="${_wsEsc(name)}" title="누르면 ${_wsEsc(name)} 고객·건강상태 수정">${_wsEsc(name)}</span>` : _wsEsc(name); }
 function _wsLinkIn(text, name, id) {
   text = String(text || ''); name = String(name || '').trim();
   const i = id && name ? text.indexOf(name) : -1;
@@ -151,7 +151,7 @@ function wsRenderSide() {
   const add = _wsSel && !q ? `<button class="btn-secondary ws-side-add" data-add="${_wsSel}">＋ 이 날 일정 추가</button>` : '';
   box.innerHTML = (list.length ? list.map(e => { const ty = _wsType(e.type);
     if (e.kind) return `
-    <div class="ws-item ws-item-c" data-cust="${_wsEsc(e.customerId)}">
+    <div class="ws-item ws-item-c" data-cust="${_wsEsc(e.customerId)}" data-cname="${_wsEsc(e.customerName)}">
       <div class="ws-item-ck">${e.kind === 'appt' ? '📞' : '👤'}</div>
       <div class="ws-item-b">
         <div class="ws-item-t">${e.time ? _wsEsc(e.time) + ' ' : ''}${_wsEsc(e.customerName)} <span class="ws-rd">${_wsEsc(e.rd || e.round + '차 상담')}</span>${e.kind === 'appt' ? ' <span class="ws-tag" style="background:#E6F4FF;color:#0B63C4">예약</span>' : ''}</div>
@@ -253,18 +253,34 @@ function wsEnsureFrame() {
   if (!f.src) f.src = chrome.runtime.getURL('popup.html?full=1&tab=cust&solo=1&embed=1');
   return f;
 }
-function wsOpenCustomer(id) {
+// 달력·목록에서 고객 열기 — 항상 그 고객의 정보 화면으로
+//   예전엔 고객 화면(프레임)이 늦게 뜨거나, 프레임의 고객 목록이 동기화 전 것이라 그 고객이 없거나(웹에서 새로 들어옴·같은 사람 합치기로 id 바뀜),
+//   5초 안에 못 찾으면 그냥 전체 고객 목록에 머물렀음 → 준비될 때까지 기다리고, 목록을 새로 읽고, id → 웹 id → 이름 순으로 찾음
+async function wsOpenCustomer(id, name) {
   wsShowView('cust');
   const f = wsEnsureFrame();
-  const tryOpen = (n) => {
-    try {
-      const w = f.contentWindow;
-      const c = w && w.cuStore && w.cuStore.list().find(x => x.id === id);
-      if (c && typeof w.cuOpenForm === 'function') { w.cuOpenForm(c); return; }
-    } catch (e) {}
-    if (n < 20) setTimeout(() => tryOpen(n + 1), 250);
+  let w = null;
+  for (let i = 0; i < 80; i++) {   // 최대 20초: 고객 화면 준비
+    try { w = f.contentWindow; if (w && w.cuStore && typeof w.cuOpenForm === 'function' && w.vaultIsUnlocked && w.vaultIsUnlocked()) break; } catch (e) {}
+    w = null; await new Promise(r => setTimeout(r, 250));
+  }
+  if (!w) { showToast('고객 화면을 여는 중입니다 — 잠시 뒤 다시 눌러 주세요'); return; }
+  const nm = String(name || '').replace(/\s+/g, '');
+  const find = () => {
+    const l = w.cuStore.list() || [];
+    let c = l.find(x => x.id === id) || l.find(x => x.wsId && x.wsId === id);
+    if (!c && nm) {
+      const same = l.filter(x => String(x['고객명'] || '').replace(/\s+/g, '') === nm);
+      const ref = _wsCusts.find(x => x.id === id);
+      c = (ref && ref['연락처'] && same.find(x => String(x['연락처'] || '').replace(/\D/g, '') === String(ref['연락처']).replace(/\D/g, ''))) ||
+        same.sort((a, b) => String(b['수정일'] || '').localeCompare(String(a['수정일'] || '')))[0];
+    }
+    return c;
   };
-  tryOpen(0);
+  let c = find();
+  if (!c && w.cuStore.reload) { try { await w.cuStore.reload(); } catch (e) {} c = find(); }
+  if (c) { w.cuOpenForm(c); return; }
+  showToast(`'${name || '고객'}' 고객 정보를 찾지 못했습니다 — 지워졌거나 다른 고객과 합쳐졌을 수 있어요`);
 }
 
 // ── 화면 전환 ──
@@ -319,7 +335,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('calAdd').onclick = () => wsOpenEvent(null);
   document.getElementById('calSearch').addEventListener('input', e => { _wsQuery = e.target.value; wsRenderCal(); wsRenderSide(); });
   document.getElementById('calGrid').addEventListener('click', e => {
-    const cc = e.target.closest('[data-cust]'); if (cc) { wsOpenCustomer(cc.dataset.cust); return; }
+    const cc = e.target.closest('[data-cust]'); if (cc) { wsOpenCustomer(cc.dataset.cust, cc.dataset.cname); return; }
     const chip = e.target.closest('[data-ev]');
     if (chip) { const ev = _wsEvents.find(x => x.id === chip.dataset.ev); if (ev) wsOpenEvent(ev); return; }
     const day = e.target.closest('[data-day]'); if (!day) return;
@@ -329,7 +345,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('sideList').addEventListener('click', e => {
     const ck = e.target.closest('[data-done]'); if (ck) { wsToggleDone(ck.dataset.done, ck.checked); return; }
     const add = e.target.closest('[data-add]'); if (add) { wsOpenEvent(null, add.dataset.add); return; }
-    const cc = e.target.closest('[data-cust]'); if (cc) { wsOpenCustomer(cc.dataset.cust); return; }
+    const cc = e.target.closest('[data-cust]'); if (cc) { wsOpenCustomer(cc.dataset.cust, cc.dataset.cname); return; }
     const it = e.target.closest('[data-ev]'); if (it) { const ev = _wsEvents.find(x => x.id === it.dataset.ev); if (ev) wsOpenEvent(ev); }
   });
   document.getElementById('evSave').onclick = wsSaveEvent;

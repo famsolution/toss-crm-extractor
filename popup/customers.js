@@ -827,6 +827,7 @@ if (/[?&]solo=1\b/.test(location.search) && !/[?&]embed=1\b/.test(location.searc
 // 다른 스크립트(popup/gcontacts.js)용 접근자
 window.cuStore = {
   list: () => _cuList,
+  reload: () => cuLoad(),
   find: id => _cuList.find(x => x.id === id),
   replace: c => { const i = _cuList.findIndex(x => x.id === c.id); if (i >= 0) _cuList[i] = c; },
   persist: () => _cuPersist(),
