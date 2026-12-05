@@ -24,8 +24,9 @@ const _csMe = Math.random().toString(36).slice(2);   // 화면·백그라운드�
 function _csGet(keys) { return new Promise(r => { try { chrome.storage.local.get(keys, v => r(v || {})); } catch (e) { r({}); } }); }
 function _csSet(obj) { return new Promise(r => { try { chrome.storage.local.set(obj, () => r()); } catch (e) { r(); } }); }
 // 고객 동기화를 켰으면 일정도 웹과 맞춤 (따로 켜는 걸 놓쳐서 일정만 안 맞는 일이 없도록) — 일정만 끄려면 webOff
-async function csOptions() { const g = await _csGet([CS_KEYS.opt, 'custsync_opt']); const o = g[CS_KEYS.opt] || {}, co = g['custsync_opt'] || {}; const web = !!o.web || (!!co.on && !o.webOff); return { web, google: (!!o.google || web) && !o.googleOff, naver: !!o.naver, hideName: !!o.hideName }; }
-async function csSetOptions(p) { if ('web' in p) p = Object.assign({ webOff: !p.web }, p); if ('google' in p) p = Object.assign({ googleOff: !p.google }, p); const o = Object.assign((await _csGet([CS_KEYS.opt]))[CS_KEYS.opt] || {}, p); await _csSet({ [CS_KEYS.opt]: o }); return o; }
+async function csOptions() { const g = await _csGet([CS_KEYS.opt, 'custsync_opt']); const o = g[CS_KEYS.opt] || {}, co = g['custsync_opt'] || {}; // 웹 워크스페이스가 중심: PC ↔ 웹 ↔ 네이버. 웹을 켜면 네이버도 함께(🔑 에 네이버 계정이 있을 때). 구글 직접 동기화는 따로 켤 때만.
+const web = !!o.web || (!!co.on && !o.webOff); const naver = (!!o.naver || web) && !o.naverOff; return { web, google: !!o.google && !o.googleOff && !naver, naver, naverAuto: !o.naver, hideName: !!o.hideName }; }
+async function csSetOptions(p) { if ('web' in p) p = Object.assign({ webOff: !p.web }, p); if ('google' in p) p = Object.assign({ googleOff: !p.google }, p); if ('naver' in p) p = Object.assign({ naverOff: !p.naver }, p); const o = Object.assign((await _csGet([CS_KEYS.opt]))[CS_KEYS.opt] || {}, p); await _csSet({ [CS_KEYS.opt]: o }); return o; }
 async function csState() { return (await _csGet([CS_KEYS.state]))[CS_KEYS.state] || {}; }
 async function _csSetState(p) { const s = Object.assign(await csState(), p); await _csSet({ [CS_KEYS.state]: s }); try { document.dispatchEvent(new Event('calsync-state')); } catch (e) {} }
 
@@ -695,6 +696,7 @@ async function _csSyncRun(opt, o, report) {
     if (o.naver && !o.google) {   // 구글을 쓰면 네이버는 네이버 자체 구글 연동으로 보이므로 따로 맞추지 않음 (겹침 방지)
       try {
         const c = await _csNaverCred();
+        if (!c && o.naverAuto) throw Object.assign(new Error('skip'), { skip: true });   // 네이버 계정을 아직 안 넣음 — 조용히 건너뜀
         if (!c) throw new Error(`🔑 비번에 '${CS_NAVER_LABEL}' 계정이 없습니다`);
         const cal = await _csNaverCalAny(c), auth = await _csAuthFor(c);
         const nAll = await _csNaverListAll(cal, auth);
@@ -720,7 +722,7 @@ async function _csSyncRun(opt, o, report) {
         try { const a = await _csApptPass(cal, auth, o, nAll); if (a) report.push(a); } catch (e) { report.push('네이버 상담예약 실패: ' + (e.message || e)); }
         if (r.changed && webSide) { try { const w2 = await _csWebPass(events, map, tomb, webSide); if (wr) ['pushed', 'pulled', 'removed'].forEach(k => { wr[k] += w2[k]; }); } catch (e) {} }   // 네이버에서 들어온 변경을 웹에도 바로
         await _csSetState({ naverAt: Date.now(), naverErr: '' });
-      } catch (e) { await _csSetState({ naverErr: String(e.message || e) }); report.push('네이버 실패: ' + (e.message || e)); }
+      } catch (e) { if (!e.skip) { await _csSetState({ naverErr: String(e.message || e) }); report.push('네이버 실패: ' + (e.message || e)); } }
     }
     if (wr) report.unshift(`웹 ↑${wr.pushed} ↓${wr.pulled}${wr.removed ? ' ✕' + wr.removed : ''}${wr.fails && wr.fails.length ? ` (저장 실패 ${wr.fails.length}건: ${wr.fails[0]})` : ''}`);
     await _csSet({ [CS_KEYS.map]: map });
