@@ -332,7 +332,36 @@ async function _csNaverList(cal, auth) {
     });
     return out;
   };
-  const all = parse(await r.text());
+  const rt = await r.text();
+  let all = parse(rt);
+  const info = { report: _xq(_xmlDoc(rt), 'response').length, got: all.length, list: 0, multi: 0, get: 0 };
+  // 기간 검색(REPORT)이 일정을 안 돌려주는 서버 → 캘린더의 일정 파일 목록을 받아 직접 읽음
+  if (!all.length) {
+    try {
+      const pr = await _davRaw(cal, 'PROPFIND', auth, '<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/><d:getcontenttype/><d:resourcetype/></d:prop></d:propfind>', { Depth: '1' });
+      if (pr.ok || pr.status === 207) {
+        const base = cal.replace(/\/?$/, '/');
+        const files = _xq(_xmlDoc(await pr.text()), 'response').map(x => ({ href: _abs(cal, ((_xq(x, 'href')[0] || {}).textContent || '').trim()), etag: ((_xq(x, 'getetag')[0] || {}).textContent || '').trim(), col: _xq(x, 'collection').length > 0 }))
+          .filter(f => !f.col && f.href.replace(/\/?$/, '/') !== base);
+        info.list = files.length;
+        // ① 여러 개를 한 번에 (calendar-multiget)
+        for (let i = 0; i < files.length; i += 50) {
+          const part = files.slice(i, i + 50);
+          const mb = `<?xml version="1.0" encoding="utf-8"?><c:calendar-multiget xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><d:getetag/><c:calendar-data/></d:prop>${part.map(f => '<d:href>' + new URL(f.href).pathname.replace(/&/g, '&amp;') + '</d:href>').join('')}</c:calendar-multiget>`;
+          try { const mr = await _davRaw(cal, 'REPORT', auth, mb, { Depth: '1' }); if (mr.ok || mr.status === 207) { const got = parse(await mr.text()); info.multi += got.length; all = all.concat(got); } } catch (e) {}
+        }
+        // ② 그래도 없으면 하나씩 (최대 400개)
+        if (!all.length) {
+          for (const f of files.slice(0, 400)) {
+            try { const gr = await _davRaw(f.href, 'GET', auth); if (gr.ok) { const evs = _csFromIcsAll(await gr.text()); evs.forEach(ev => all.push(Object.assign(ev, { href: f.href, etag: gr.headers.get('ETag') || f.etag }))); info.get += evs.length; } } catch (e) {}
+          }
+        }
+        const lo = Date.now() - 120 * 864e5, hi = Date.now() + 400 * 864e5;
+        all = all.filter(x => x.rrule || x.rid || (Date.parse(x.date) > lo && Date.parse(x.date) < hi));
+      }
+    } catch (e) {}
+  }
+  (globalThis._csListInfo = globalThis._csListInfo || {})[cal] = info;
   const plain = all.filter(x => !x.rrule && !x.rid);
   // 반복 일정: 서버에 날짜별로 펼쳐 달라고 한 번 더 물음 (지난 30일 ~ 앞으로 180일, 한 반복당 최대 30개). 펼친 것은 읽기만.
   if (all.some(x => x.rrule || x.rid)) {
@@ -385,7 +414,8 @@ async function csNaverTest() {
     try {
       const l = await _csNaverList(k.href, auth);
       const near = l.filter(x => { const t = Date.parse(x.date); return t >= now - 864e5 && t <= d14; });
-      info = `앞으로 2주 ${near.length}개 (상담 ${near.filter(x => _csParseConsult(x.title)).length})`;
+      const li = (globalThis._csListInfo || {})[k.href] || {};
+      info = `앞으로 2주 ${near.length}개 (상담 ${near.filter(x => _csParseConsult(x.title)).length}) · 전체 ${l.length} [검색 ${li.report || 0}/${li.got || 0} · 파일 ${li.list || 0} · 묶음 ${li.multi || 0} · 낱개 ${li.get || 0}]`;
     } catch (e) { info = '읽기 실패: ' + (e.message || e); }
     lines.push(`${k.href === cal ? '✏️' : read ? '📖' : '⛔'} ${k.name || '(이름 없음)'} — ${info}${k.w ? '' : ' · 읽기 전용'}`);
   }
@@ -645,6 +675,8 @@ async function _csBridge(owner, cal, auth, nAll) {
   });
   // 네이버 일정
   const N = new Map(); nAll.forEach(x => { if (x.uid && !x.ro) N.set(x.uid, x); });
+  // 네이버에서 하나도 못 읽었는데 전에 맞춘 짝이 있으면 = 읽기 실패로 보고 멈춤 (지운 걸로 착각해 구글 일정을 지우지 않도록)
+  if (!N.size && Object.keys(gm).some(k => gm[k].h || k.startsWith('n|'))) throw new Error('네이버 일정을 읽지 못해 이번에는 건너뜁니다 (지우기 보류) — 🟢 네이버 연결 확인 결과를 알려 주세요');
   const okCals = nAll.okCals || [cal], calOf = h => okCals.find(c => String(h || '').startsWith(c)) || '';
   const shown = new Set(nAll.map(x => _csPersonOf(x) + '|' + x.date + '|' + (x.time || '')));
   const gByNu = new Map(), gBySdh = new Map();
