@@ -325,7 +325,13 @@ function wsExportIcs() {
 document.addEventListener('DOMContentLoaded', async () => {
   // 🔐 확장 로그인·관리자 승인(팝업에서 통과하면 extAuthOK 기록) — 통과 못 하면 막음
   const st = await new Promise(r => { try { chrome.storage.local.get(['extAuthOK'], v => r(v || {})); } catch (e) { r({}); } });
-  if (!st.extAuthOK) { document.getElementById('wsAuth').style.display = 'flex'; return; }
+  if (!st.extAuthOK) {
+    document.getElementById('wsAuth').style.display = 'flex';
+    document.getElementById('wsAuthReload').onclick = () => location.reload();
+    document.getElementById('wsAuthLogin').onclick = () => { try { chrome.windows.create({ url: chrome.runtime.getURL('popup.html?full=1'), type: 'popup', width: 460, height: 720 }); } catch (e) { window.open(chrome.runtime.getURL('popup.html?full=1')); } };
+    try { chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.extAuthOK && ch.extAuthOK.newValue) location.reload(); }); } catch (e) {}   // 로그인되면 저절로 열림
+    return;
+  }
   document.getElementById('wsApp').style.display = '';
 
   document.querySelectorAll('.ws-nav-btn').forEach(b => b.addEventListener('click', () => wsShowView(b.dataset.view)));

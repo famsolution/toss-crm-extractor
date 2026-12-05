@@ -19,12 +19,22 @@ $cands = @(Get-ExtId $extDir)
 if ($extDir.Length -gt 1) { $cands += Get-ExtId ($extDir.Substring(0, 1).ToLower() + $extDir.Substring(1)); $cands += Get-ExtId ($extDir.Substring(0, 1).ToUpper() + $extDir.Substring(1)) }
 $cands = $cands | Select-Object -Unique
 $profiles = Get-ChildItem $ud -Directory | Where-Object { $_.Name -eq 'Default' -or $_.Name -like 'Profile *' }
-$found = $null
+# 확장이 여러 프로필에 있으면: 크롬이 마지막에 쓴 프로필 → 확장 데이터가 가장 최근에 바뀐 프로필 (로그인·금고가 있는 쪽)
+$lastUsed = ''
+try { $ls = Get-Content (Join-Path $ud 'Local State') -Raw -Encoding UTF8 | ConvertFrom-Json; $lastUsed = [string]$ls.profile.last_used } catch {}
+$hits = @()
 foreach ($pr in $profiles) {
   foreach ($id in $cands) {
-    if ((Test-Path (Join-Path $pr.FullName "Local Extension Settings\$id")) -or (Test-Path (Join-Path $pr.FullName "IndexedDB\chrome-extension_${id}_0.indexeddb.leveldb"))) { $found = @{ id = $id; profile = $pr.Name }; break }
+    $d = Join-Path $pr.FullName "Local Extension Settings\$id"
+    if (Test-Path $d) { $hits += [pscustomobject]@{ id = $id; profile = $pr.Name; t = (Get-ChildItem $d -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1).LastWriteTime } }
   }
-  if ($found) { break }
+}
+$found = $null
+if ($hits.Count) {
+  $pick = ($hits | Where-Object { $_.profile -eq $lastUsed } | Select-Object -First 1)
+  if (-not $pick) { $pick = $hits | Sort-Object t -Descending | Select-Object -First 1 }
+  $found = @{ id = $pick.id; profile = $pick.profile }
+  if ($hits.Count -gt 1) { Write-Host ("확장이 있는 크롬 프로필: " + (($hits | ForEach-Object { $_.profile }) -join ', ') + " → '" + $pick.profile + "' 사용") }
 }
 # ② 못 찾으면 프로필 설정 파일에서 이 폴더 경로가 적힌 확장 찾기
 if (-not $found) {
