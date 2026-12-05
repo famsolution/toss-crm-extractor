@@ -126,10 +126,10 @@ async function wsRenderSyncSt() {
   const parts = [];
   if (!o.web && !o.naver && !o.google) { el.textContent = '🔄 웹·네이버 동기화 꺼짐 (설정에서 켜기)'; el.className = 'ws-syncst off'; return; }
   if (o.web) parts.push(st.webErr ? '🌐 ⚠ ' + st.webErr : '🌐 ' + (st.webAt ? '✓' : '대기'));
-  if (o.google) parts.push(st.gErr ? '📅 ⚠ ' + st.gErr : '📅 ' + (st.gAt ? '✓' : '대기'));
-  if (o.naver && !o.google) parts.push(st.naverErr ? '🟢 ⚠ ' + st.naverErr : '🟢 ' + (st.naverAt ? '✓' : '대기'));
+  if (o.google || o.naver) parts.push(st.gErr ? '📅 ⚠ ' + st.gErr : '📅 ' + (st.gAt ? '✓' : '대기'));
+  if (o.naver) parts.push(st.naverErr ? '🟢 ⚠ ' + st.naverErr : '🟢 ' + (st.naverAt ? '✓' : '대기'));
   el.textContent = '🔄 ' + parts.join(' · ');
-  el.className = 'ws-syncst' + ((o.web && st.webErr) || (o.google && st.gErr) || (o.naver && !o.google && st.naverErr) ? ' err' : '');
+  el.className = 'ws-syncst' + ((o.web && st.webErr) || (o.google && st.gErr) || (o.naver && st.naverErr) ? ' err' : '');
 }
 function _wsMatch(e, q) { return [e.title, e.customerName, e.memo, e.type].join(' ').toLowerCase().includes(q.toLowerCase()); }
 
@@ -346,8 +346,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const csRender = async () => {
     const o = await csOptions(), st = await csState();
     const t = x => x ? new Date(x).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' }) : '';
-    document.getElementById('csWeb').checked = o.web; document.getElementById('csNaver').checked = o.naver; document.getElementById('csGoogle').checked = o.google;
-    const gs = document.getElementById('csGoogleSt'); gs.textContent = !o.google ? '' : st.gErr ? '⚠ ' + st.gErr : st.gAt ? '✓ ' + t(st.gAt) : '대기 중'; gs.className = 'cs-st' + (o.google && st.gErr ? ' err' : ''); document.getElementById('csHide').checked = o.hideName;
+    document.getElementById('csWeb').checked = o.web; document.getElementById('csNaver').checked = o.naver; document.getElementById('csGoogle').checked = o.google || o.naver;
+    const gs = document.getElementById('csGoogleSt'); gs.textContent = !(o.google || o.naver) ? '' : st.gErr ? '⚠ ' + st.gErr : st.gAt ? '✓ ' + t(st.gAt) : '대기 중'; gs.className = 'cs-st' + (o.google && st.gErr ? ' err' : ''); document.getElementById('csHide').checked = o.hideName;
     const w = document.getElementById('csWebSt'), n = document.getElementById('csNaverSt');
     w.textContent = !o.web ? '' : st.webErr ? '⚠ ' + st.webErr : st.webAt ? '✓ ' + t(st.webAt) : '대기 중'; w.className = 'cs-st' + (o.web && st.webErr ? ' err' : '');
     const co = await cusOptions(), cst = await cusState(), cu = document.getElementById('cusSt');
