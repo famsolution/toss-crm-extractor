@@ -433,7 +433,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     csRender();
   };
   document.getElementById('csNaverTest').onclick = async () => {
-    try { const name = await csNaverTest(); await showAlert(`✅ 네이버 캘린더에 연결되었습니다.\n\n일정을 넣을 캘린더: ${name}`, '🟢 네이버 캘린더'); }
+    try { const r = await csNaverTest(); await showAlert(`✅ 네이버 캘린더에 연결되었습니다.\n\n일정을 넣을 캘린더: ${r.name}\n\n네이버에서 보이는 캘린더 (✏️ 쓰는 곳 · 📖 읽어 옴 · ⛔ 안 읽음)\n${r.lines.join('\n') || '(캘린더 목록 없음)'}`, '🟢 네이버 캘린더'); }
     catch (err) { await showAlert('❌ ' + (err.message || err), '🟢 네이버 캘린더'); }
     csRender();
   };

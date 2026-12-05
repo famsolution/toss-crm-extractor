@@ -246,6 +246,7 @@ async function _csNaverCal(auth, id) {
       return { href: _abs(x.base, href.trim()), isCal, ev: !comps.length || comps.includes('VEVENT'), name, canWrite };
     }).filter(c => c.isCal && c.ev);
     if (!cals.length) continue;
+    await _csSetState({ naverAllCals: cals.map(c => ({ href: c.href, name: c.name, w: !!c.canWrite })) });
     // 한 번 쓰기를 거부한 캘린더(구글 연동·구독 등)는 다시 고르지 않음
     const bad = st.naverCalBad || [];
     const ext = c => /구글|google|구독|공휴일|기념일|휴일|holiday|subscri/i.test(c.name);
@@ -373,8 +374,22 @@ async function _csNaverDel(href, auth) { const r = await _davRaw(href, 'DELETE',
 async function csNaverTest() {
   const c = await _csNaverCred(); if (!c) throw new Error(`🔑 비번에 보험사 이름 '${CS_NAVER_LABEL}' 로 네이버 아이디와 애플리케이션 비밀번호를 먼저 저장하세요`);
   await _csSetState({ naverCal: '' });
-  const cal = await _csNaverCalAny(c);
-  return (await csState()).naverCalName || cal;
+  const cal = await _csNaverCalAny(c), auth = await _csAuthFor(c);
+  const st = await csState();
+  // 캘린더마다: 이름 · 쓰기 가능 · 읽기 결과(앞으로 2주 일정 수 / 그중 상담 일정 수) — 일정 내용은 보이지 않음
+  const lines = [];
+  const now = Date.now(), d14 = now + 14 * 864e5;
+  for (const k of (st.naverAllCals || [])) {
+    const read = (st.naverReadCals || []).some(r => r.href === k.href);
+    let info;
+    try {
+      const l = await _csNaverList(k.href, auth);
+      const near = l.filter(x => { const t = Date.parse(x.date); return t >= now - 864e5 && t <= d14; });
+      info = `앞으로 2주 ${near.length}개 (상담 ${near.filter(x => _csParseConsult(x.title)).length})`;
+    } catch (e) { info = '읽기 실패: ' + (e.message || e); }
+    lines.push(`${k.href === cal ? '✏️' : read ? '📖' : '⛔'} ${k.name || '(이름 없음)'} — ${info}${k.w ? '' : ' · 읽기 전용'}`);
+  }
+  return { name: st.naverCalName || cal, lines };
 }
 
 // 네이버의 읽어 올 캘린더 전부에서 일정 모으기 (쓰는 캘린더는 꼭 포함)
