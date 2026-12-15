@@ -924,7 +924,17 @@ async function _csSyncRun(opt, o, report) {
         await _csSetState({ webAt: Date.now(), webErr: '' });
       } catch (e) { await _csSetState({ webErr: String(e.message || e) }); report.push('웹 실패: ' + (e.message || e)); }
     }
-    if ((o.google || o.naver) && webSide) {   // PC·웹 일정 ↔ 구글 (네이버는 구글을 거쳐 맞춤)
+    // ⚡ 구글·네이버는 무거움(캘린더 여러 개를 다 읽음) → 1분마다가 아니라: 직접 누를 때 · 일정/고객 예약이 바뀌었을 때 · 5분마다
+    let heavySig = '';
+    try {
+      const cus = typeof vaultGet === 'function' ? (await vaultGet('customers') || []) : [];
+      const raw = JSON.stringify([events.map(e => [e.id, e.title, e.date, e.time, e.memo, !!e.done]), cus.map(c => [c.id, c['고객명'], c['다음예약일시'], c['상담단계']])]);
+      let h = 0; for (let i = 0; i < raw.length; i++) h = (h * 31 + raw.charCodeAt(i)) | 0; heavySig = raw.length + ':' + h;
+    } catch (e) {}
+    const hst = await csState();
+    const heavy = !!opt.interactive || heavySig !== hst.heavySig || Date.now() - (hst.heavyAt || 0) > 5 * 60e3;
+    if (heavy) await _csSetState({ heavyAt: Date.now(), heavySig });
+    if (heavy && (o.google || o.naver) && webSide) {   // PC·웹 일정 ↔ 구글 (네이버는 구글을 거쳐 맞춤)
       try {
         const skip = await _csNaverDupFilter(events, map, true);
         const g = await _csGooglePass(events, map, tomb, webSide.owner, o, skip);
@@ -934,7 +944,7 @@ async function _csSyncRun(opt, o, report) {
         await _csSetState({ gAt: Date.now(), gErr: '' });
       } catch (e) { await _csSetState({ gErr: String(e.message || e) }); report.push('구글 실패: ' + (e.message || e)); }
     }
-    if (o.naver) {   // 네이버 ↔ 구글 캘린더 (웹 워크스페이스는 구글과 연동되어 있음)
+    if (heavy && o.naver) {   // 네이버 ↔ 구글 캘린더 (웹 워크스페이스는 구글과 연동되어 있음)
       try {
         const c = await _csNaverCred();
         if (!c && o.naverAuto) throw Object.assign(new Error('skip'), { skip: true });   // 네이버 계정을 아직 안 넣음 — 조용히 건너뜀

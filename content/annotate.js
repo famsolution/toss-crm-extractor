@@ -1896,10 +1896,20 @@
   }
   // 경고 버튼 숫자 = 지금 보이는 경고 상품 수 (CRM 필터·페이지를 바꿔도 따라감)
   function syncWarnCount() { let n = 0; try { n = visibleWarnKeys().size; } catch (e) {} if (n !== warnShownN || lastWarnN < 0) { warnShownN = n; lastWarnN = n; renderBar(); } }
-  setInterval(syncWarnCount, 500);
-  setInterval(drawNums, 300);
-  window.addEventListener('scroll', () => drawNums(), true);
-  window.addEventListener('resize', () => drawNums());
+  // ⚡ 가볍게: 예전엔 0.3초·0.5초마다 표 전체를 다시 읽어(탭을 안 볼 때도) CPU 를 계속 씀
+  //   → 화면이 바뀌었을 때(DOM 변화·스크롤·크기)만, 최소 0.4초 간격으로. 탭이 안 보이면 쉼. 놓친 것 대비 2초마다 한 번.
+  let _dnLast = 0, _dnTimer = null;
+  function schedNums() {
+    if (document.hidden || _dnTimer) return;
+    const wait = Math.max(0, 400 - (Date.now() - _dnLast));
+    _dnTimer = setTimeout(() => { _dnTimer = null; _dnLast = Date.now(); try { drawNums(); } catch (e) {} try { syncWarnCount(); } catch (e) {} }, wait);
+  }
+  try { new MutationObserver(schedNums).observe(document.documentElement, { childList: true, subtree: true, characterData: true }); } catch (e) {}
+  setInterval(() => { if (!document.hidden) schedNums(); }, 2000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) schedNums(); });
+  let _dnRaf = 0;   // 스크롤 중엔 번호가 표를 따라가도록 화면 그릴 때마다 한 번
+  window.addEventListener('scroll', () => { if (_dnRaf) return; _dnRaf = requestAnimationFrame(() => { _dnRaf = 0; try { drawNums(); } catch (e) {} }); }, true);
+  window.addEventListener('resize', schedNums);
 
   let moreOpen = false, lastWarnN = -1, warnShownN = 0, taOpen = false;   // taOpen: 'TA' 를 눌러 경고 상품 버튼을 펼쳤는가
   // 🧭 CRM 맨 위 메뉴(홈·고객·네비·문의·노하우) 오른쪽에 버튼 줄을 붙임 — 메뉴를 못 찾으면 예전처럼 오른쪽 위에 떠 있음
@@ -1937,7 +1947,7 @@
     w.classList.toggle('dock', !!d);
     w.style.left = d ? d.left + 'px' : ''; w.style.top = d ? d.top + 'px' : '';
   }
-  setInterval(() => { if (barRoot && alive()) placeBar(); }, 1000);
+  setInterval(() => { if (!document.hidden && barRoot && alive()) placeBar(); }, 1000);
   window.addEventListener('resize', () => { dockSig = '#'; placeBar(); });
   function renderBar() {
     if (!onCover()) { if (barHost) barHost.remove(); barHost = null; return; }
@@ -3139,7 +3149,7 @@
       (m.type === 'childList' && Array.prototype.every.call(m.addedNodes, ours) && Array.prototype.every.call(m.removedNodes, ours)))) return;
     scheduleApply();
   }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });   // CRM이 글자만 바꿔도 다시 입힘
-  setInterval(onRoute, 700);
+  setInterval(() => { if (!document.hidden) onRoute(); }, 700);
   try {
     chrome.storage.onChanged.addListener((ch, area) => {
       if (area !== 'local') return;
