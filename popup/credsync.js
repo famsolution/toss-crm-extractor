@@ -203,9 +203,18 @@ async function crsSync(opt) {
 // 사이트 카드(insurer-card.js)에서 계정을 고치면 background 가 알려 줌 → 다시 읽고 동기화
 try { chrome.runtime.onMessage.addListener(m => { if (m && m.action === 'vaultChangedBg' && m.name === 'creds' && !_crsBusy) { try { if (typeof credLoad === 'function') credLoad(); } catch (e) {} clearTimeout(_crsTimer); _crsTimer = setTimeout(() => crsSync({}), 3000); } }); } catch (e) {}
 document.addEventListener('vault-changed', e => { if (e.detail && e.detail.name === 'creds' && !_crsBusy) { clearTimeout(_crsTimer); _crsTimer = setTimeout(() => crsSync({}), 3000); } });
-document.addEventListener('vault-unlocked', () => setTimeout(() => crsSync({}), 1800));
-document.addEventListener('vault-synced', () => { clearTimeout(_crsTimer); _crsTimer = setTimeout(() => crsSync({}), 2500); });
-setInterval(() => { if (document.visibilityState === 'visible') crsSync({}); }, 600000);   // 🪙 2026-12-15 3분 → 10분
+// 🪙⚡ 팝업을 열 때마다·창마다 웹(Firestore)을 읽지 않도록 — 자동 실행은 모든 창을 통틀어 10분에 한 번 (비번을 바꿨을 때는 위에서 바로)
+function _crsAuto() {
+  try {
+    chrome.storage.local.get(['crs_autoAt'], v => {
+      if (Date.now() - ((v && v.crs_autoAt) || 0) < 600000) return;
+      chrome.storage.local.set({ crs_autoAt: Date.now() }, () => crsSync({}));
+    });
+  } catch (e) {}
+}
+document.addEventListener('vault-unlocked', () => setTimeout(_crsAuto, 1800));
+document.addEventListener('vault-synced', () => { clearTimeout(_crsTimer); _crsTimer = setTimeout(_crsAuto, 2500); });
+setInterval(() => { if (document.visibilityState === 'visible') _crsAuto(); }, 600000);   // 🪙 2026-12-15 3분 → 10분
 
 // ── 팝업 🔑 탭의 켜기/끄기 ──
 document.addEventListener('DOMContentLoaded', () => {

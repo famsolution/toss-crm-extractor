@@ -51,11 +51,15 @@ async function _gcLoadSettings() {
   _gcAuto = st[GC_KEYS.auto] !== false;
   if (st[GC_KEYS.pattern]) { _gcPattern = st[GC_KEYS.pattern]; return; }   // 확장에서 바꾼 형식이 먼저
   try {
-    if (!window._fbDb) return;
     for (const id of await _gcUserIds()) {
-      const d = await window._fbDb.collection('users').doc(id).get();
-      if (!d.exists) continue;
-      const u = d.data() || {};
+      let u = null;
+      if (window._fbDb) { const d = await window._fbDb.collection('users').doc(id).get(); if (!d.exists) continue; u = d.data() || {}; }
+      else {   // Firebase 를 안 불러온 팝업 — 같은 문서를 REST 로 한 번 읽음
+        const r = await fetch('https://firestore.googleapis.com/v1/projects/ympaint-86457/databases/(default)/documents/users/' + encodeURIComponent(id));
+        if (!r.ok) continue;
+        const f = ((await r.json()) || {}).fields || {};
+        u = { contact_name_pattern: (f.contact_name_pattern || {}).stringValue, contact_name_prefix: (f.contact_name_prefix || {}).stringValue };
+      }
       if (u.contact_name_pattern) _gcPattern = u.contact_name_pattern;
       if (u.contact_name_prefix && !st[GC_KEYS.prefix]) _gcPrefix = u.contact_name_prefix;
       break;

@@ -326,7 +326,9 @@ async function sfReperm() {
 }
 
 // ── 자동 동기화: 금고를 열 때 · 저장할 때(1.5초 모아서) · 열려 있는 동안 1분마다 ──
-document.addEventListener('vault-unlocked', () => { setTimeout(() => sfSync({}), 300); });
+// ⚡ 팝업을 열 때마다 폴더 파일을 다시 읽지 않도록 — 3분 안에 맞췄으면 건너뜀 (저장할 때는 그대로 바로 맞춤)
+async function _sfRecent(ms) { const st = (await _sfStore([SF_STATE_KEY]))[SF_STATE_KEY] || {}; return Date.now() - (st.lastSync || 0) < ms; }
+document.addEventListener('vault-unlocked', () => { setTimeout(async () => { if (!(await _sfRecent(180000))) sfSync({}); }, 300); });
 document.addEventListener('vault-changed', () => {
   if (_sfQuiet || _sfBusy) return;
   clearTimeout(_sfTimer); _sfTimer = setTimeout(() => sfSync({}), 1500);
@@ -353,7 +355,7 @@ document.addEventListener('DOMContentLoaded', () => {
     else if (a === 'reperm') sfReperm();
     else if (a === 'nag-off') { _sfStore(null, { sfNagOff: true }).then(sfRenderStatus); }
   });
-  if (vaultIsUnlocked()) setTimeout(() => sfSync({}), 500);
+  if (vaultIsUnlocked()) setTimeout(async () => { if (!(await _sfRecent(180000))) sfSync({}); }, 500);
   // 팝업·오른쪽 세로바·PC 워크스페이스 어디서든: 1분마다 + 화면으로 돌아올 때 다른 PC 변경분을 받아 옴
   //   (입력 중일 때는 건너뜀 · 파일은 내용이 바뀔 때만 씀)
   let _sfLastAuto = 0;

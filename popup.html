@@ -352,10 +352,7 @@
 </div>
 
 <!-- 🔐 Firebase (로컬 SDK — MV3 원격 스크립트 금지) → 초기화 → 게이트 → 본체 순서 -->
-<script src="vendor/firebase-app-compat.js"></script>
-<script src="vendor/firebase-auth-compat.js"></script>
-<script src="vendor/firebase-firestore-compat.js"></script>
-<script src="firebase-init.js"></script>
+<!-- ⚡ Firebase 는 ext-auth-gate.js 가 필요할 때만 불러옴 (승인 확인이 오래됐거나 로그인할 때) -->
 <script src="ext-auth-gate.js"></script>
 <script src="popup/dialog.js"></script>
 <script src="popup/products.js"></script>

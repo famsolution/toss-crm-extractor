@@ -391,7 +391,12 @@ async function _cusRun(opt) {
 }
 
 // 화면이 있으면: 고객을 저장하면 곧바로, 그 외엔 30초마다 (보이는 동안)
+// 🪙 화면(워크스페이스·고객 창)에서는 자동 동기화를 하지 않고 백그라운드 한 곳에서만 — 같은 웹 읽기를 두 번 하지 않음.
+//   (고객을 저장하면 백그라운드가 저장을 보고 2.5초 뒤 바로 맞춤 · '지금 동기화' 버튼은 화면에서 바로)
+const _cusInPage = typeof window !== 'undefined';
+if (!_cusInPage) {
 document.addEventListener('vault-changed', e => { if (e.detail && e.detail.name === 'customers' && !_cusBusy) { clearTimeout(_cusTimer); _cusTimer = setTimeout(() => cusSync({}), 1500); } });
 document.addEventListener('vault-unlocked', () => setTimeout(() => cusSync({}), 2500));
+}
 // 🪙 2026-12-15 읽기 비용 절감 — 30초 → 5분 (고객을 저장하면 위 vault-changed 로 곧바로 올라감)
-setInterval(() => { if (document.visibilityState === 'visible') cusSync({}); }, 300000);
+if (!_cusInPage) setInterval(() => { if (document.visibilityState === 'visible') cusSync({}); }, 300000);

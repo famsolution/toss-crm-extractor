@@ -24,10 +24,24 @@
   function setAuthFlag(v, user) {
     try {
       chrome.storage.local.set(v
-        ? { extAuthOK: true, extUid: (user && user.uid) || '', extEmail: (user && user.email) || '' }
-        : { extAuthOK: false });
+        ? { extAuthOK: true, extAuthAt: Date.now(), extUid: (user && user.uid) || '', extEmail: (user && user.email) || '' }
+        : { extAuthOK: false, extAuthAt: Date.now() });
     } catch (e) {}
   }
+  // ⚡ Firebase(약 490KB)는 필요할 때만 불러옴 — 승인 확인이 12시간 안이면 팝업은 저장된 결과로 바로 열림.
+  //   승인 확인 자체는 백그라운드가 6시간마다(offscreen authcheck.html) 다시 하므로 관리자가 승인을 끄면 반영됨.
+  var AUTH_FRESH_MS = 12 * 3600 * 1000;
+  var _fbLoading = null;
+  function loadFirebase() {
+    if (window._fbAuth && window._fbDb) return Promise.resolve();
+    if (_fbLoading) return _fbLoading;
+    var files = ['vendor/firebase-app-compat.js', 'vendor/firebase-auth-compat.js', 'vendor/firebase-firestore-compat.js', 'firebase-init.js'];
+    _fbLoading = files.reduce(function (p, f) {
+      return p.then(function () { return new Promise(function (res) { var s = document.createElement('script'); s.src = f; s.onload = res; s.onerror = res; document.head.appendChild(s); }); });
+    }, Promise.resolve());
+    return _fbLoading;
+  }
+  window._extLoadFirebase = loadFirebase;
 
   function bindButtons() {
     var lb = $('__ext_login_btn');
@@ -68,7 +82,10 @@
     var pwIn = $('__ext_pw');
     if (pwIn) pwIn.addEventListener('keypress', function (e) { if (e.key === 'Enter') { var b = $('__ext_login_btn'); if (b) b.click(); } });
     var out = $('__ext_logout_btn');
-    if (out) out.onclick = function () { try { window._fbAuth.signOut(); } catch (e) {} };
+    if (out) out.onclick = function () {
+      setAuthFlag(false);
+      loadFirebase().then(function () { try { return window._fbAuth.signOut(); } catch (e) {} }).then(function () { location.reload(); });
+    };
   }
 
   function start() {
@@ -113,6 +130,20 @@
     });
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
-  else start();
+  function boot() {
+    bindButtons();
+    try {
+      chrome.storage.local.get(['extAuthOK', 'extAuthAt'], function (v) {
+        v = v || {};
+        if (v.extAuthOK === true && Date.now() - (v.extAuthAt || 0) < AUTH_FRESH_MS) {
+          window._extAuthOK = true; window._extAuthFast = true;
+          hideGate(); _resolveReady(true);
+          return;
+        }
+        loadFirebase().then(start);
+      });
+    } catch (e) { loadFirebase().then(start); }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
 })();

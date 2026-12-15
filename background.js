@@ -468,6 +468,27 @@ async function _updAutoApply(latest) {
 chrome.runtime.onInstalled.addListener(() => { chrome.alarms.create('tce-update-check', { periodInMinutes: 30 }); _updCheck(); });
 chrome.runtime.onStartup.addListener(() => { chrome.alarms.create('tce-update-check', { periodInMinutes: 30 }); _updCheck(); });
 chrome.alarms.onAlarm.addListener(a => { if (a.name === 'tce-update-check') _updCheck(); });
+
+// 🔐 승인 상태 다시 확인 — 6시간마다 보이지 않는 문서(authcheck.html)에서 Firebase 로 한 번 (Firestore 읽기 1번)
+//   팝업은 이 결과(12시간 안)를 믿고 Firebase 없이 바로 열린다. 관리자가 승인을 끄면 다음 확인 때 반영.
+async function _bgAuthCheck() {
+  try {
+    if (!chrome.offscreen) return;
+    const st = await chrome.storage.local.get(['extUid', 'extAuthAt']);
+    if (!st.extUid) return;                                         // 로그인한 적 없음 — 팝업에서 로그인
+    if (Date.now() - (st.extAuthAt || 0) < 5 * 3600 * 1000) return; // 최근에 확인함
+    if (await chrome.offscreen.hasDocument()) return;               // 업데이트 중이면 다음에
+    await chrome.offscreen.createDocument({ url: 'authcheck.html', reasons: ['LOCAL_STORAGE'], justification: '로그인·관리자 승인 상태 확인' });
+    await new Promise(res => {
+      const t = setTimeout(res, 60000);
+      const h = m => { if (m && m.action === 'authCheckDone') { clearTimeout(t); chrome.runtime.onMessage.removeListener(h); res(); } };
+      chrome.runtime.onMessage.addListener(h);
+    });
+    try { await chrome.offscreen.closeDocument(); } catch (e) {}   // 우리가 연 문서만 닫음
+  } catch (e) {}
+}
+try { chrome.alarms.get('sdh-authcheck', a => { if (!a) chrome.alarms.create('sdh-authcheck', { delayInMinutes: 2, periodInMinutes: 360 }); }); } catch (e) {}
+chrome.alarms.onAlarm.addListener(a => { if (a.name === 'sdh-authcheck') _bgAuthCheck(); });
 chrome.notifications.onClicked.addListener(id => { if (id === 'sdh-update') { chrome.tabs.create({ url: chrome.runtime.getURL('popup.html?full=1&upd=1') }); chrome.notifications.clear(id); } });
 chrome.runtime.onMessage.addListener((msg, sender, send) => {
   if (msg && msg.action === 'updCheckNow') { _updCheck().then(r => send(r || { error: 'offline' })); return true; }

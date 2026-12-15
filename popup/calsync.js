@@ -975,7 +975,11 @@ async function _csSyncRun(opt, o, report) {
 
 // 자동: 일정을 저장하면 3초 뒤 · 화면이 열려 있는 동안 3분마다 · 금고를 열 때
 let _csTimer = null;
+// 🪙 화면에서는 자동 동기화를 하지 않고 백그라운드 한 곳에서만 (일정을 저장하면 백그라운드가 2.5초 뒤 바로 맞춤)
+const _csInPage = typeof window !== 'undefined';
+if (!_csInPage) {
 document.addEventListener('vault-changed', e => { if (e.detail && e.detail.name === 'events' && !_csBusy) { clearTimeout(_csTimer); _csTimer = setTimeout(() => csSync({}), 3000); } });
 document.addEventListener('vault-unlocked', () => setTimeout(() => csSync({}), 1500));
 document.addEventListener('vault-synced', () => { clearTimeout(_csTimer); _csTimer = setTimeout(() => csSync({}), 2000); });
-setInterval(() => { if (document.visibilityState === 'visible') csSync({}); }, 600000);   // 🪙 2026-12-15 3분 → 10분 (매번 웹 일정 전체를 읽음)
+}
+if (!_csInPage) setInterval(() => { if (document.visibilityState === 'visible') csSync({}); }, 600000);   // 🪙 2026-12-15 3분 → 10분 (매번 웹 일정 전체를 읽음)
