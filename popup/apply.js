@@ -48,7 +48,7 @@ const _switchToPlanView = async (tab, opts = {}) => {
           if (compareBtn) compareBtn.click();
           setTimeout(() => {
             const controls2 = Array.from(document.querySelectorAll('button, [role="button"], [role="tab"], a'));
-            const planBtn = controls2.find(el => /가설계/.test(norm(el.textContent || el.innerText || el.value || '')));
+            const planBtn = controls2.find(el => /가설계|보장비교/.test(norm(el.textContent || el.innerText || el.value || '')));
             if (planBtn) planBtn.click();
           }, 180);
           return { compareClicked: !!compareBtn };
@@ -140,7 +140,7 @@ async function resolveAutoTarget({ isPremiumCompare, isCustomer }) {
     else if (isCustomer)  resolved = 'consult';      // 고객 데이터 → 상담등록
     else                  resolved = 'standard';     // 보장(coverage) 등 → 표준 보장분석
   }
-  const _routeLabel = { consult: '📝 상담등록', standard: '📊 표준 보장분석', 'premium-page': '📋 보험료 비교 폼', plan: '📐 가설계 탭' }[resolved] || resolved;
+  const _routeLabel = { consult: '📝 상담등록', standard: '📊 표준 보장분석', 'premium-page': '📋 보험료 비교 폼', plan: '📐 보장 비교 탭' }[resolved] || resolved;
   console.log('[btnApply] 🤖 자동 감지 — 주소:', detectedUrl, '→ 대상:', resolved);
   try { showToast('🤖 자동 감지 → ' + _routeLabel); } catch {}
   return resolved;
@@ -340,130 +340,42 @@ async function routeConsult(ctx) {
     return;
 }
 
+// 💾 PC 보장분석 앱으로 보낼 내용 (popup/pcbox.js)
+function _pcStandardPayload() {
+  const d = extractedData || {};
+  const name = d.customerName || d.name || d['고객명'] || (d.basicInfo && (d.basicInfo['이름'] || d.basicInfo.name)) || (d.customer && (d.customer.name || d.customer['이름'])) || '';
+  return { text: formatAsText(d), name: String(name || ''), type: d.type || '' };
+}
+
 // 🆕 강제 라우팅 - 표준 보장분석
 async function routeStandard(ctx) {
-  const { btn, safetyTimer, allTabs, targetMode, isPremiumCompare, isCustomer, isCoverage } = ctx;
-    console.log('[btnApply] 📤 라우팅: 표준 보장분석 (storage 중개)');
-    const STD_DEFAULT_URL = 'https://tossinssu-pro.vercel.app/app.html';   // 표준분석 앱(receiver 가 있는 화면). '/' 는 로그인 페이지(index.html)라 적용 불가
-    const textData = formatAsText(extractedData);
-    // 🆕 적용 데이터를 storage 에 저장 → 앱 페이지의 content.js 가 앱(receiver) 준비되는 순간 자동 적용.
-    //   (탭 열림/로그인/렌더 타이밍에 의존하지 않음 — 새로 열려도 준비되면 스스로 가져감)
-    await new Promise(r => { try { chrome.storage.local.set({ __sdhPendingApply: { text: textData, ts: Date.now() } }, r); } catch { r(); } });
-
-    let programTab = findProgramTab(allTabs);
-    if (!programTab) {
-      const stored = await new Promise(r => { try { chrome.storage.local.get(['lastProgramUrl'], v => r(v?.lastProgramUrl || null)); } catch { r(null); } });
-      // 🆕 stored 가 로그인/가설계/에디터 페이지면 무시 — 표준분석 receiver 가 없는 화면이라 적용이 안 됨
-      const openUrl = (stored && !/(plan|editor|index)\.html/i.test(stored)) ? stored : STD_DEFAULT_URL;
-      try { programTab = await chrome.tabs.create({ url: openUrl, active: true }); }
-      catch (e) { clearTimeout(safetyTimer); btn.textContent = '📤 프로그램 적용'; btn.disabled = false; showAlert('탭 자동 오픈 실패: ' + (e.message || e)); return; }
-    } else {
-      try {
-        await chrome.tabs.update(programTab.id, { active: true, highlighted: true });
-        await chrome.windows.update(programTab.windowId, { focused: true, drawAttention: true });
-      } catch {}
-    }
-    try { chrome.storage.local.set({ lastProgramUrl: programTab.url }); } catch {}
+  const { btn, safetyTimer } = ctx;
+    // 💾 웹(Vercel 보장분석)으로 보내지 않고 PC 동기화 폴더의 받은함으로 — PC 보장분석 앱이 자동 적용 (2026-12-06)
+    console.log('[btnApply] 📤 라우팅: 표준 보장분석 → PC 보장분석 앱(동기화 폴더)');
+    const p = _pcStandardPayload();
+    const ok = await pcboxSendAndReport('standard', p, p.name || '보장분석');
     clearTimeout(safetyTimer); btn.textContent = '📤 프로그램 적용'; btn.disabled = false;
-    showToast('✅ 표준 보장분석으로 전송 — 앱이 준비되면 자동 입력됩니다');
-    setTimeout(() => window.close(), 900);
+    if (ok) setTimeout(() => window.close(), 1200);
     return;
 }
 
 // 🆕 강제 라우팅 - 가설계 탭 (사용자가 명시 선택 시)
 async function routePlan(ctx) {
-  const { btn, safetyTimer, allTabs, targetMode, isPremiumCompare, isCustomer, isCoverage } = ctx;
-    let programTab = findProgramTab(allTabs);
-    const planTab = allTabs.find(t => t.url && (
-      /premium_plan\.html/i.test(t.url) ||
-      /tossinssu-pro\.vercel\.app\/plan\.html/i.test(t.url)
-    ));
-    let target = planTab || programTab;
-    // 🆕 보장분석 프로그램이 안 열려있으면 마지막 URL(또는 기본 URL)로 자동 오픈 + 로드 대기
-    if (!target) {
-      const stored = await new Promise(r => {
-        try { chrome.storage.local.get(['lastProgramUrl'], v => r(v?.lastProgramUrl || null)); } catch { r(null); }
-      });
-      const openUrl = (stored && isProgramAppUrl(stored) && !/(editor|index)\.html/i.test(stored))
-        ? stored
-        : PLAN_APP_DEFAULT_URL;
-      try {
-        // active:false — 위 상담등록과 같은 이유. 새 탭에 포커스를 주면 팝업이 닫히면서
-        // 아래의 "앱 준비 대기 → 적용" 이 실행되지 못한다. 적용 후 활성화한다.
-        programTab = await chrome.tabs.create({ url: openUrl, active: false });
-        target = programTab;
-        // 페이지(앱) 준비 대기 (max 18초) — 새 탭이 열린 직후엔 receiver 가 없으므로 반드시 기다린다
-        await new Promise(resolve => {
-          let elapsed = 0;
-          const tid = setInterval(async () => {
-            elapsed += 500;
-            try {
-              const [r] = await chrome.scripting.executeScript({
-                target: { tabId: programTab.id }, world: 'MAIN',
-                func: () => typeof window.__applyTossDataFromExtension === 'function' || typeof window.__applyPremiumDataFromExtension === 'function' || document.querySelectorAll('button').length > 5
-              });
-              if (r && r.result) { clearInterval(tid); resolve(true); return; }
-            } catch {}
-            if (elapsed >= 18000) { clearInterval(tid); resolve(false); }
-          }, 500);
-        });
-      } catch (e) {
-        clearTimeout(safetyTimer); btn.textContent = '📤 프로그램 적용'; btn.disabled = false;
-        showAlert('보장분석 프로그램 자동 오픈 실패: ' + (e.message || e));
-        return;
-      }
+  const { btn, safetyTimer, isPremiumCompare } = ctx;
+    // 💾 가설계(보험료 비교)도 PC 보장분석 앱으로 — 앱이 가설계 탭을 열고 자동 입력 (2026-12-06)
+    clearTimeout(safetyTimer); btn.textContent = '📤 프로그램 적용'; btn.disabled = false;
+    if (!isPremiumCompare) {
+      showAlert('보장 비교 탭에는 보험료 비교 데이터만 넣을 수 있습니다.\n\n현재 추출한 데이터(' + extractedData.type + ')는 형식이 달라 자동 입력이 안 됩니다.\n보험료 비교 페이지에서 데이터를 추출한 뒤 다시 적용하세요.');
+      return;
     }
-    // 가설계 모드로 전환하고 iframe/수신 함수가 뜰 시간을 준다.
-    if (!planTab && target) await _switchToPlanView(target);
-    // premium_compare 데이터 전송 (있을 때만)
-    if (isPremiumCompare) {
-      // 데이터 검증
-      const hasCompanies = Array.isArray(extractedData.companies) && extractedData.companies.length > 0;
-      const hasCoverages = Array.isArray(extractedData.coverages) && extractedData.coverages.length > 0;
-      console.log('[btnApply/plan] 데이터 확인 — companies:', extractedData.companies?.length, '/ coverages:', extractedData.coverages?.length);
-      if (!hasCompanies && !hasCoverages) {
-        clearTimeout(safetyTimer);
-        btn.textContent = '📤 프로그램 적용';
-        btn.disabled = false;
-        showAlert('⚠️ 추출된 데이터가 비어 있습니다.\n\nmmlfcp 페이지에서 [조회하기] 버튼을 먼저 누르고 보험료가 표시된 상태에서 추출해주세요.');
-        return;
-      }
-      const dataJson = JSON.stringify(extractedData);
-      try {
-        await chrome.tabs.update(target.id, { active: true });
-        await chrome.windows.update(target.windowId, { focused: true });
-        const applyResult = await _applyPremiumDataToPlan(target, dataJson, {
-          switchPlan: !isPlanReceiverUrl(target.url),
-          maxMs: 35000
-        });
-        if (applyResult.ok) {
-          clearTimeout(safetyTimer);
-          btn.textContent = '📤 프로그램 적용';
-          btn.disabled = false;
-          showToast('✅ 가설계 탭에 적용 완료');
-          setTimeout(() => showAlert(`✅ 가설계 탭 적용 완료\n\n• 보험사: ${extractedData.companies?.length || 0}개\n• 담보: ${extractedData.coverages?.length || 0}개`), 100);
-        } else {
-          clearTimeout(safetyTimer);
-          btn.textContent = '📤 프로그램 적용';
-          btn.disabled = false;
-          const tried = (applyResult.frameResults || []).map(r => r?.result?.location || '?').join('\n  · ');
-          showAlert('가설계 탭 적용 실패\n\n원인: ' + (applyResult.error || '알 수 없음') + '\n\n시도한 프레임:\n  · ' + (tried || '(없음)') + '\n\n해결:\n① 보장분석 프로그램을 한 번 새로고침(Ctrl+Shift+R)\n② 보험사별 비교 → 가설계 탭이 노출된 상태인지 확인');
-        }
-      } catch (e) {
-        clearTimeout(safetyTimer);
-        btn.textContent = '📤 프로그램 적용';
-        btn.disabled = false;
-        console.error('[btnApply/plan] 실행 에러:', e);
-        showAlert('실행 실패: ' + (e.message || e));
-      }
-    } else {
-      // coverage/customer 데이터인 경우: 가설계 모드 전환만 + 안내
-      if (programTab) await chrome.tabs.update(programTab.id, { active: true });
-      clearTimeout(safetyTimer);
-      btn.textContent = '📤 프로그램 적용';
-      btn.disabled = false;
-      showAlert('✅ 가설계 탭으로 전환됨\n\n현재 추출한 데이터(' + extractedData.type + ')는 가설계와 형식이 달라 자동 입력은 안 됩니다.\n보험료 비교 데이터를 추출해서 다시 적용해주세요.');
+    const hasCompanies = Array.isArray(extractedData.companies) && extractedData.companies.length > 0;
+    const hasCoverages = Array.isArray(extractedData.coverages) && extractedData.coverages.length > 0;
+    if (!hasCompanies && !hasCoverages) {
+      showAlert('⚠️ 추출된 데이터가 비어 있습니다.\n\nmmlfcp 페이지에서 [조회하기] 버튼을 먼저 누르고 보험료가 표시된 상태에서 추출해주세요.');
+      return;
     }
+    const ok = await pcboxSendAndReport('plan', { data: extractedData }, '보장 비교 · 보험사 ' + (extractedData.companies?.length || 0) + '개');
+    if (ok) setTimeout(() => window.close(), 1200);
     return;
 }
 
@@ -770,65 +682,9 @@ async function routePremiumPage(ctx) {
 
 // 🆕 보험료 비교 데이터 → premium_plan.html 탭으로 우선 라우팅
 async function routePremiumCompareToPlan(ctx) {
-  const { btn, safetyTimer, allTabs, targetMode, isPremiumCompare, isCustomer, isCoverage } = ctx;
-    const planTabs = allTabs.filter(t => t.url && (
-      /premium_plan\.html/i.test(t.url) ||
-      /tossinssu-pro\.vercel\.app\/plan\.html/i.test(t.url)
-    ));
-    const programTabs = allTabs.filter(t => t.url && (
-      /toss_insu\d*_?\d*\.html/i.test(t.url) ||
-      (/tossinssu-pro\.vercel\.app/i.test(t.url) && !/(plan|editor|index)\.html/i.test(t.url))
-    ));
-    let target = planTabs[0] || programTabs[0];
-    if (!target) {
-      const stored = await new Promise(r => {
-        try { chrome.storage.local.get(['lastProgramUrl'], v => r(v?.lastProgramUrl || null)); } catch { r(null); }
-      });
-      const openUrl = (stored && isProgramAppUrl(stored) && !/(editor|index)\.html/i.test(stored))
-        ? stored
-        : PLAN_APP_DEFAULT_URL;
-      try {
-        target = await chrome.tabs.create({ url: openUrl, active: true });
-        await _sleep(1500);
-      } catch (e) {
-        clearTimeout(safetyTimer);
-        btn.textContent = '📤 프로그램 적용';
-        btn.disabled = false;
-        showAlert('보장분석 프로그램 자동 오픈 실패: ' + (e.message || e));
-        return;
-      }
-    }
-    const dataJson = JSON.stringify(extractedData);
-    const applyResult = await _applyPremiumDataToPlan(target, dataJson, {
-      switchPlan: !isPlanReceiverUrl(target.url),
-      maxMs: 35000
-    });
-    if (applyResult.ok) {
-      clearTimeout(safetyTimer);
-      btn.textContent = '📤 프로그램 적용';
-      btn.disabled = false;
-      await chrome.tabs.update(target.id, { active: true });
-      await chrome.windows.update(target.windowId, { focused: true });
-      showToast('✅ 가설계 탭에 적용 완료!');
-    } else {
-      // 디버그 정보 — 어느 프레임이 시도되었는지
-      clearTimeout(safetyTimer);
-      btn.textContent = '📤 프로그램 적용';
-      btn.disabled = false;
-      const frameResults = applyResult.frameResults || [];
-      const tried = frameResults.map(r => r?.result?.location || '(unknown)').join('\n  · ');
-      const errMsg = applyResult.error || frameResults.map(r => r?.result?.error).filter(Boolean).join(' / ') || 'receiver 없음';
-      showAlert(
-        '적용 실패: window.__applyPremiumDataFromExtension 함수를 찾지 못했습니다.\n\n' +
-        '시도한 프레임:\n  · ' + (tried || '(없음)') + '\n\n' +
-        '확인사항:\n' +
-        '① 보험료 비교(plan.html) 페이지를 한 번 새로고침 (Ctrl+Shift+R) — 옛 버전이면 수신 함수가 없습니다\n' +
-        '② 보장분석 프로그램에서 "보험사별 비교" 탭을 한 번 클릭해 iframe 을 활성화\n' +
-        '③ https://tossinssu-pro.vercel.app/plan.html 단독 탭을 따로 열어두는 방법도 있음\n\n' +
-        '내부 오류: ' + errMsg
-      );
-    }
-    return;
+  // 💾 보험료 비교(mmlfcp·mmlfcp3 등 ohmymanager) 데이터 → PC 보장분석 앱의 보장 비교 탭 (2026-12-06)
+  //   예전엔 웹(Vercel) 가설계 탭을 열어 넣었다. 이제 routePlan 과 같은 PC 전송.
+  return routePlan(ctx);
 }
 
 document.getElementById('btnApply').addEventListener('click', async () => {
@@ -923,6 +779,13 @@ document.getElementById('btnApply').addEventListener('click', async () => {
         (/tossinssu-pro\.vercel\.app/i.test(t.url) && !/(plan|editor|index)\.html/i.test(t.url))
       )
     );
+    // 💾 CRM 탭이 없으면 웹 보장분석(Vercel) 대신 PC 보장분석 앱으로 (2026-12-06)
+    if (crmTabs.length === 0) {
+      const p = _pcStandardPayload();
+      const ok = await pcboxSendAndReport('standard', p, p.name || '보장분석');
+      if (ok) setTimeout(() => window.close(), 1200);
+      return;
+    }
     // 우선순위: CRM 탭 → 보장분석 프로그램 탭
     let programTabs = crmTabs.length > 0 ? crmTabs : legacyTabs;
     console.log('[btnApply] 대상 탭 검색:', { crm: crmTabs.length, legacy: legacyTabs.length, 선택: programTabs.length > 0 ? programTabs[0].url : '없음' });

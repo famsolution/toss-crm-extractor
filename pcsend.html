@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>보장분석으로 보내기 — 상담 도우미</title>
+  <link rel="stylesheet" href="popup.css">
+  <style>
+    body { margin:0; padding:18px; font-family:'Malgun Gothic','Segoe UI',system-ui,sans-serif; color:#0F172A; background:#fff; width:auto; min-width:0; }
+    h1 { font-size:16px; margin:0 0 4px; }
+    .ps-desc { font-size:12.5px; color:#64748B; margin-bottom:12px; line-height:1.5; }
+    .ps-row { display:flex; gap:10px; font-size:13.5px; padding:6px 0; border-bottom:1px solid #F1F5F9; }
+    .ps-k { flex:0 0 52px; color:#64748B; font-weight:700; }
+    .ps-v { flex:1; word-break:keep-all; }
+    .ps-sub { margin-top:10px; font-size:13px; font-weight:700; color:#2563EB; }
+    .ps-list { margin:6px 0 0; padding-left:18px; max-height:230px; overflow:auto; font-size:13px; line-height:1.7; }
+    .ps-btns { display:flex; gap:8px; justify-content:flex-end; margin-top:14px; }
+    .ps-btns button { border:0; border-radius:9px; padding:10px 18px; font-size:14px; font-weight:700; cursor:pointer; }
+    #psSend { background:#2563EB; color:#fff; } #psSend:disabled { opacity:.5; cursor:default; }
+    #psCancel { background:#F1F5F9; color:#334155; }
+    .ps-tbl { width:100%; border-collapse:collapse; margin-top:10px; } .ps-tbl th, .ps-tbl td { padding:6px 6px; border-bottom:1px solid #F1F5F9; font-size:12.5px; text-align:left; vertical-align:top; } .ps-tbl th { color:#94A3B8; }
+    .ps-tbl button { border:0; border-radius:8px; padding:6px 10px; background:#2563EB; color:#fff; font-weight:700; font-size:12.5px; cursor:pointer; white-space:nowrap; }
+    #psQ { width:100%; box-sizing:border-box; padding:9px 11px; border:1.5px solid #CBD5E1; border-radius:8px; font-size:14px; margin-top:6px; }
+    #psStatus { margin-top:10px; font-size:13px; color:#059669; min-height:18px; white-space:pre-wrap; }
+  </style>
+</head>
+<body>
+
+<!-- 🔐 확장 권한 게이트 — 로그인 + 관리자 승인(active) 통과 전까지 기능 차단 -->
+<div id="__ext_gate" style="position:fixed; inset:0; z-index:99999; background:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:24px; font-family:'Segoe UI',system-ui,sans-serif;">
+  <div style="font-size:34px; margin-bottom:6px;">🔐</div>
+  <div style="font-weight:800; font-size:16px; color:#0F172A; margin-bottom:2px;">상담 도우미</div>
+  <div id="__ext_gate_sub" style="font-size:13.5px; color:#64748B; margin-bottom:16px; text-align:center;">사용하려면 로그인하세요.</div>
+
+  <!-- 로그인 폼 -->
+  <div id="__ext_login_box" style="width:100%; max-width:260px; display:flex; flex-direction:column; gap:8px;">
+    <input id="__ext_email" type="email" autocomplete="username" placeholder="이메일" style="padding:9px 11px; border:1.5px solid #CBD5E1; border-radius:8px; font-size:14.5px;">
+    <input id="__ext_pw" type="password" autocomplete="current-password" placeholder="비밀번호" style="padding:9px 11px; border:1.5px solid #CBD5E1; border-radius:8px; font-size:14.5px;">
+    <button id="__ext_login_btn" style="padding:10px; border:none; border-radius:8px; background:#2563EB; color:#fff; font-weight:700; font-size:14.5px; cursor:pointer;">로그인</button>
+    <button id="__ext_signup_btn" style="padding:9px; border:1.5px solid #2563EB; border-radius:8px; background:#fff; color:#2563EB; font-weight:700; font-size:14px; cursor:pointer;">처음이신가요? 회원가입</button>
+    <div id="__ext_gate_msg" style="font-size:13px; color:#EF4444; min-height:14px; text-align:center;"></div>
+    <div style="font-size:12px; color:#94A3B8; text-align:center; line-height:1.5;">가입 후 <b>관리자 승인</b>을 받아야 사용할 수 있습니다.</div>
+  </div>
+
+  <!-- 승인 대기/거부 안내 (로그인은 됐지만 active=false) -->
+  <div id="__ext_pending_box" style="display:none; width:100%; max-width:280px; text-align:center;">
+    <div style="font-size:14.5px; color:#0F172A; font-weight:700; margin-bottom:6px;">⏳ 승인 대기 중</div>
+    <div style="font-size:13.5px; color:#64748B; line-height:1.6;">계정은 등록되었지만 아직 <b>관리자 승인</b>이 필요합니다.<br>관리자에게 승인을 요청하세요.</div>
+    <div id="__ext_pending_email" style="font-size:12.5px; color:#94A3B8; margin-top:8px;"></div>
+    <button id="__ext_logout_btn" style="margin-top:14px; padding:8px 14px; border:1px solid #FECACA; border-radius:8px; background:#FEF2F2; color:#EF4444; font-weight:700; font-size:13.5px; cursor:pointer;">로그아웃</button>
+  </div>
+</div>
+
+<div class="header">
+  <div class="header-left">
+    <div class="header-icon">📋</div>
+    <h1>상담 도우미</h1>
+  </div>
+  <button class="hd-pcmove hd-ws" id="wsOpenBtn" title="캘린더·고객정보·건강상태를 PC 에 저장해 쓰는 큰 창 (Alt+Shift+W)">🗂 PC 워크스페이스</button>
+  <button class="hd-pcmove" id="syncSetBtn" title="웹 워크스페이스·네이버 캘린더 동기화 켜기/상태 보기">🔄 동기화</button>
+  <button type="button" class="ver-badge" id="verBadge" title="눌러서 새 버전 확인">v</button>
+  <span class="badge" id="pageBadge">대기중</span>
+</div>
+
+<div class="tab-bar">
+  <div class="tab active" data-tab="current"><span class="tab-ic">📋</span><span class="tab-lb">현재 페이지</span></div>
+  <div class="tab" data-tab="saved"><span class="tab-ic">🗂</span><span class="tab-lb">저장된 데이터</span></div>
+  <div class="tab" data-tab="cred"><span class="tab-ic">🔑</span><span class="tab-lb">비번</span></div>
+  <div class="tab" data-tab="cust"><span class="tab-ic">👤</span><span class="tab-lb">고객</span></div>
+</div>
+
+<div class="tab-content active" id="tab-current">
+  <div class="toolbar">
+    <button class="btn-primary" id="btnExtract">📋 데이터 추출</button>
+    <button class="btn-secondary" id="btnCoverageExcel">📊 보장분석 엑셀 다운로드</button>
+    <button class="btn-apply" id="btnApply" style="display:none">📤 프로그램 적용</button>
+  </div>
+  <div class="cu-inbox-note" style="display:none"></div>
+  <div class="cred-bar cu-reg-bar oc-reg-bar">
+    <span class="cu-reg-lab">👤 고객 등록</span>
+    <button id="ocRegBoth" class="btn-primary cred-new" title="지금 고객정보 화면을 읽어 PC 에 저장하고 워크스페이스 고객 등록 창에도 채움">💾📤 PC + 워크스페이스</button>
+    <button id="ocRegPc" class="btn-secondary cred-new" title="지금 고객정보 화면을 읽어 이 PC 에만 저장">💾 PC에 저장</button>
+    <button id="ocRegWs" class="btn-secondary cred-new" title="지금 고객정보 화면을 읽어 워크스페이스 고객 등록 창에만 채움 (PC 저장 안 함)">📤 워크스페이스에 등록</button>
+  </div>
+  <label class="cred-auto anno-toggle"><input type="checkbox" id="annoEnabledChk" checked> 🖍 보장분석 표시 도구 ON/OFF (경고·뱃지·형광펜·순서·글자 수정) <span class="cred-auto-note">— 끄면 원래 CRM 화면</span></label>
+
+  <!-- 🆕 전송 대상 선택 — 어느 페이지/모드로 데이터를 보낼지 -->
+
+  <div class="ui-mode-row">
+    <span class="ui-mode-label">표시 방식</span>
+    <div class="ui-mode-switch" role="group" aria-label="확장프로그램 표시 방식">
+      <button type="button" id="uiModePopupBtn" title="현재처럼 팝업으로 열기">팝업</button>
+      <button type="button" id="uiModeSideBtn" title="브라우저 오른쪽 사이드패널로 열기">오른쪽 세로바</button>
+    </div>
+  </div>
+
+  <div data-target-panel style="background:#eff6ff; padding:10px 14px; border-bottom:1px solid var(--border);">
+    <!-- 라디오 인풋(숨김) — 기존 JS 로직 유지 -->
+    <input type="radio" name="targetMode" value="auto"         id="tm_auto"    style="display:none" checked>
+    <input type="radio" name="targetMode" value="consult"      id="tm_consult" style="display:none">
+    <input type="radio" name="targetMode" value="vault"        id="tm_vault"   style="display:none">
+    <input type="radio" name="targetMode" value="standard"     id="tm_std"     style="display:none">
+    <input type="radio" name="targetMode" value="plan"         id="tm_plan"    style="display:none">
+    <input type="radio" name="targetMode" value="premium-page" id="tm_prem"    style="display:none">
+    <input type="radio" name="targetMode" value="paintpro"     id="tm_paintpro" style="display:none">
+    <input type="radio" name="targetMode" value="absence"      id="tm_absence"  style="display:none">
+    <!-- 텍스트 버튼 스타일 (선택 시 배경 강조) — 모든 대상은 '선택'만 하고 📤 프로그램 적용 으로 실행 -->
+    <div style="font-size:13px; font-weight:700; color:var(--text-2); margin-bottom:6px;">📍 보내기 — 누르면 바로 추출해서 적용</div>
+    <!-- 페이지마다 해당되는 버튼만 보임 (popup/boot.js applyPageContext) · 누르면 추출+적용 (popup/oneclick.js) -->
+    <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+      <label for="tm_auto"     class="tm-btn">🤖 자동 감지</label>
+      <label for="tm_consult"  class="tm-btn">📝 워크스페이스(상담등록)</label>
+      <label for="tm_std"      class="tm-btn">📊 표준 보장분석</label>
+      <label for="tm_plan"     class="tm-btn">📐 보장 비교 탭</label>
+      <label for="tm_prem"     class="tm-btn">OK마이보험비교</label>
+      <label for="tm_paintpro" class="tm-btn">🎨 페인트 프로</label>
+      <label for="tm_absence"  class="tm-btn">부재고객[경고]</label>
+    </div>
+    <div id="targetModeHint" style="font-size:12px; color:var(--text-3); margin-top:4px;">데이터 종류에 따라 자동으로 적절한 페이지로 전송됩니다</div>
+  </div>
+
+  <!-- 🎯 메인 워크플로 — 추출된 보험상품을 카드 형태로 선택 → mmlfcp 에 담보+금액 자동 전송 -->
+  <div id="productPickerSection" style="display:none; background:linear-gradient(135deg,#eef2ff,#f5f3ff); padding:12px 14px; border-bottom:2px solid #6366f1;">
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:8px;">
+      <span style="font-size:14.5px; font-weight:800; color:#3730a3;">📦 보험상품 선택</span>
+      <span id="productPickerCount" style="font-size:12px; color:#6366f1; font-weight:600;"></span>
+    </div>
+    <div style="font-size:12px; color:#4f46e5; margin-bottom:8px; line-height:1.4;">
+      추출된 보험을 <b>여러 개 선택</b>(체크)하면, <b>선택한 상품들의 담보+보험금이 합산</b>되어 mmlfcp 보험료 비교 페이지에 자동 입력됩니다. <span style="color:#9ca3af;">(같은 담보명은 금액 합산)</span>
+    </div>
+    <!-- 카드 리스트 — 클릭으로 선택 (체크박스 다중 선택) -->
+    <div id="productCardList" style="display:flex; flex-direction:column; gap:6px; max-height:340px; overflow-y:auto; overflow-x:hidden; padding:2px;"></div>
+    <!-- 미리보기 -->
+    <div id="productPickerPreview" style="margin-top:8px; font-size:12px; color:#4338ca; max-height:420px; overflow-y:auto; overflow-x:hidden; padding:6px 8px; background:#fff; border-radius:5px; border:1px solid #c7d2fe; display:none;"></div>
+    <!-- legacy select (호환용, 숨김) -->
+    <select id="productPicker" style="display:none;"><option value=""></option></select>
+  </div>
+
+  <!-- ⚙️ 보험료 비교 자동 설정 패널 (상품 선택 흐름에서는 폼 기본정보만 필요) -->
+  <div class="cfg-panel">
+    <div class="cfg-header" id="cfgHeader" style="font-size:13px;">
+      <span>⚙️ 보낼 페이지 설정 — 생손보유형 · 상품유형 · 만기</span>
+      <span id="cfgChevron">▲</span>
+    </div>
+    <div class="cfg-body" id="cfgBody" style="display:block">
+      <div class="cfg-row">
+        <label>생손보 유형</label>
+        <select id="cfgInsType">
+          <option value="LF">생손보</option>
+          <option value="F">손보</option>
+          <option value="L">생보</option>
+        </select>
+      </div>
+      <div class="cfg-row">
+        <label>상품 유형</label>
+        <select id="cfgProdType">
+          <option value="06">손보 종합(무해지)</option>
+          <option value="05">손보 종합(표준환급)</option>
+          <option value="07">손보 5.10.10(무해지)</option>
+          <option value="08">손보 여성건강(무해지)</option>
+          <option value="14">손보 간편3.2.5(무해지)</option>
+          <option value="15">손보 간편3.3.5(무해지)</option>
+          <option value="16">손보 간편3.5.5(무해지)</option>
+          <option value="17">손보 간편3.10.10(5)(무해지)</option>
+          <option value="18">손보 어린이(표준환급)</option>
+          <option value="19">손보 어린이(무해지)</option>
+          <option value="20">손보 청소년(표준환급)</option>
+          <option value="21">손보 청소년(무해지)</option>
+          <option value="22">손보 청소년5.10.10(무해지)</option>
+          <option value="23">손보 실손</option>
+          <option value="24">손보 간편실손</option>
+          <option value="26">손보 치아</option>
+          <option value="28">손보 운전자</option>
+          <option value="30">손보 치매(무해지)</option>
+        </select>
+      </div>
+      <div class="cfg-row">
+        <label>만기</label>
+        <select id="cfgMaturity">
+          <option value="01">20년/100세</option>
+          <option value="02">20년/갱신</option>
+          <option value="03">20년/80세</option>
+          <option value="04">20년/90세</option>
+          <option value="07">30년/80세</option>
+          <option value="08">30년/90세</option>
+          <option value="09">30년/100세</option>
+        </select>
+      </div>
+      <div class="cfg-row">
+        <button type="button" id="btn_sync_options" title="mmlfcp 페이지에서 선택한 생손보유형의 실제 상품유형·만기 옵션을 불러옵니다" style="width:100%; background:#eef2ff; color:#4338ca; font-weight:700; padding:6px; border-radius:6px; border:1px solid #c7d2fe; cursor:pointer;">🔄 mmlfcp 옵션 불러오기 (생손보유형 기준)</button>
+      </div>
+      <div id="sync_options_msg" style="font-size:12px; color:#9ca3af; padding:0 2px 4px;"></div>
+      <!-- 수동 담보 목록 — 상품 선택 흐름에서는 사용 안 함 (Advanced 영역으로 숨김) -->
+      <div class="cfg-row" id="cfgAdvancedCovWrap" style="align-items:flex-start; flex-direction:column; gap:6px; display:none">
+        <div style="display:flex; align-items:center; justify-content:space-between; width:100%;">
+          <label style="min-width:0">담보 목록 (수동)</label>
+          <div style="display:flex; gap:4px;">
+            <button type="button" class="btn-secondary" id="cfgCovAll" style="padding:3px 8px;font-size:12px;">전체</button>
+            <button type="button" class="btn-secondary" id="cfgCovClear" style="padding:3px 8px;font-size:12px;">해제</button>
+            <span id="cfgCovCount" style="font-size:12px; color:var(--text-3); padding:3px 6px;">0개</span>
+          </div>
+        </div>
+        <input type="text" id="cfgCovSearch" placeholder="🔍 담보명 검색..." style="width:100%;padding:5px 8px;border:1px solid var(--border);border-radius:5px;font-size:13px;outline:none;" />
+        <div id="cfgCovList" style="width:100%; max-height:260px; overflow-y:auto; overflow-x:hidden; border:1px solid var(--border); border-radius:6px; background:var(--surface);"></div>
+      </div>
+      <div style="font-size:12px; color:var(--text-3); padding:4px 0;">
+        💡 담보+금액은 상단 "📦 보험상품 선택"에서 추출 상품을 고르면 자동 전송됩니다.
+        <a href="#" id="cfgShowAdvancedCov" style="color:#6366f1; text-decoration:underline; margin-left:4px;">고급 수동 담보 보기</a>
+      </div>
+    </div>
+  </div>
+
+
+  <div class="content" id="resultContent">
+    <div class="notice">
+      <div class="icon">🔍</div>
+      <p>CRM 페이지에서<br>데이터 추출 버튼을 클릭하세요</p>
+      <p class="sub">상세 페이지 또는 보장 페이지에서 사용 가능합니다</p>
+    </div>
+  </div>
+</div>
+
+<div class="tab-content" id="tab-saved">
+  <div class="sync-info">
+    <span>☁️</span>
+    <span>Chrome 계정으로 자동 동기화됩니다</span>
+  </div>
+  <div class="content">
+    <div class="saved-list" id="savedList">
+      <div class="notice">
+        <div class="icon">📂</div>
+        <p>저장된 데이터가 없습니다</p>
+        <p class="sub">현재 페이지에서 데이터를 추출하고 저장해보세요</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 🔑 보험사 전산 비번 — 이 PC 금고에 PIN 암호화 저장 (popup/vault.js · popup/cred.js) -->
+<div class="tab-content" id="tab-cred">
+  <div class="cred-wrap vault-body">
+    <div id="credSite" class="cred-site" style="display:none"></div>
+
+    <div class="cred-bar">
+      <input id="credSearch" class="cred-search" type="search" placeholder="보험사·ID 검색">
+      <button id="credNewBtn" class="btn-primary cred-new">＋ 등록</button>
+    </div>
+    <div class="cred-bar">
+      <button class="cred-filter on" data-f="all">전체</button>
+      <button class="cred-filter" data-f="loss">손해보험</button>
+      <button class="cred-filter" data-f="life">생명보험</button>
+      <span class="cred-sp"></span>
+      <span id="credCount" class="cred-count"></span>
+      <button id="credReloadBtn" class="cred-ic" title="새로고침">⟳</button>
+    </div>
+
+    <div id="credForm" class="cred-form" style="display:none">
+      <div id="credFormTit" class="cred-form-tit">➕ 비번 등록</div>
+      <div class="cred-grid">
+        <label>구분<select id="cf-type"><option value="손해보험">손해보험</option><option value="생명보험">생명보험</option></select></label>
+        <label>보험사<input id="cf-ins" type="text" placeholder="예: 삼성화재"></label>
+        <label>ID<input id="cf-id" type="text" autocomplete="off"></label>
+        <label>비밀번호<span class="cred-pwwrap"><input id="cf-pw" type="password" autocomplete="new-password"><button type="button" id="cf-pw-toggle" class="cred-ic" title="보기/숨김">👁</button></span></label>
+        <label>생년월일(6자리)<input id="cf-birth" type="text" inputmode="numeric" placeholder="830101"></label>
+        <label>년월일(8자리)<input id="cf-birth8" type="text" inputmode="numeric" placeholder="19830101"></label>
+        <label>순서<input id="cf-order" type="number" min="1"></label>
+        <label>비고<input id="cf-note" type="text"></label>
+        <label class="wide">사이트 주소 <span class="cred-auto-note">(목록에 없는 보험사 사이트면 입력 — 이 주소에서 계정이 자동으로 뜸)</span><input id="cf-site" type="text" placeholder="예: https://sales.kbinsure.co.kr" autocomplete="off"></label>
+      </div>
+      <div class="cred-form-act">
+        <button id="cf-cancel" class="btn-secondary">취소</button>
+        <button id="cf-save" class="btn-primary">저장</button>
+      </div>
+    </div>
+
+    <div id="credList" class="cred-list"></div>
+
+    <label class="cred-auto"><input type="checkbox" id="credAutoChk" checked> 보험사 사이트에 들어가면 계정을 화면에 자동 표시 (40초)</label>
+    <label class="cred-auto"><input type="checkbox" id="credPreviewChk" checked> 금고가 잠겨 있어도 처음 10초는 PIN 없이 비번 표시 <span class="cred-auto-note">(이 PC 를 쓰는 사람은 PIN 없이 볼 수 있음)</span></label>
+    <label class="cred-auto"><input type="checkbox" id="credWebChk"> 🌐 웹 워크스페이스 비번과 양방향 동기화 <span class="cred-auto-note">(PIN 암호화로 올림)</span> <button type="button" id="credWebNow" class="cred-link" style="display:none">지금 맞추기</button></label>
+    <div id="credWebStatus" class="cred-auto-note" style="margin:2px 0 0 22px"></div>
+    <div class="cred-foot">🔐 PIN 으로 암호화 저장 · <button class="cred-link vault-lock-btn">잠그기</button> · <button class="cred-link vault-pin-btn">PIN 변경</button></div>
+    <div class="cred-foot sf-foot"><span class="sf-status"></span> <button class="cred-link sf-reperm" data-sf="reperm" style="display:none">다시 허용</button> <button class="cred-link pc-move-btn">설정</button></div>
+  </div>
+</div>
+
+<!-- 👤 고객 — 개인정보·건강상태를 이 PC 금고에 저장, 워크스페이스로 보내기 (popup/customers.js) -->
+<div class="tab-content" id="tab-cust">
+  <div class="cu-solo-bar">👤 고객 관리 <span class="cred-sp"></span><button class="cred-link vault-lock-btn" title="PIN 으로 다시 잠그기">🔒 잠그기</button></div>
+  <div class="cred-wrap vault-body">
+    <div id="cuListView">
+      <div class="cu-inbox-note" style="display:none"></div>
+      <div class="cred-bar cu-reg-bar">
+        <span class="cu-reg-lab">📋 현재 페이지 고객 등록</span>
+        <button id="cuFromPageBothBtn" class="btn-primary cred-new" title="열려 있는 CRM 고객정보 화면에서 읽어 PC 에 저장하고 워크스페이스 고객 등록 창에도 채움">💾📤 PC + 워크스페이스</button>
+        <button id="cuFromPageBtn" class="btn-secondary cred-new cu-frompage-btn" title="열려 있는 CRM 고객정보 화면에서 읽어 이 PC 에만 저장">💾 PC에 저장</button>
+        <button id="cuFromPageWsBtn" class="btn-secondary cred-new" title="열려 있는 CRM 고객정보 화면에서 읽어 워크스페이스 고객 등록 창에만 채움 (PC 에는 저장 안 함, PIN 필요 없음)">📤 워크스페이스에 등록</button>
+      </div>
+      <div class="cred-bar">
+        <input id="cuSearch" class="cred-search" type="search" placeholder="이름·전화번호 검색">
+        <button id="cuNewBtn" class="btn-secondary cred-new">＋ 새 고객</button>
+        <button id="cuSoloBtn" class="btn-secondary cred-new cu-solo-btn" title="고객 관리만 따로 작은 창으로 띄우기 (단축키 Alt+Shift+C)">🪟 팝업 창</button>
+        <button id="cuBigBtn" class="btn-secondary cred-new cu-big-btn" title="큰 창으로 열기">⛶ 크게 보기</button>
+      </div>
+      <div class="cred-bar">
+        <button class="cred-copy cu-gc-all" data-act="gc-all" title="전화번호가 있고 아직 주소록에 없는 고객을 구글 주소록에 한 번에 등록">📇 전체 폰 주소록 등록</button>
+        <select id="gcPrefix" class="cu-gc-pfx" title="주소록 이름 앞에 붙는 접두어 (워크스페이스와 같음)"><option value="ㄴ.">ㄴ.</option><option value="ㅈ.">ㅈ.</option></select>
+        <button class="cred-copy" data-act="gc-set" title="주소록 저장 이름 형식·자동 등록 설정">⚙️ 번호저장 설정</button>
+        <button class="cred-copy" data-act="gc-guide" title="폰 주소록 연동 사용법">📖 사용법</button>
+        <span class="cred-sp"></span><span id="cuCount" class="cred-count"></span>
+      </div>
+      <div id="cuList" class="cred-list"></div>
+    </div>
+
+    <div id="cuFormView" style="display:none">
+      <div id="cuFormTit" class="cred-form-tit">➕ 새 고객</div>
+      <div class="cu-cols">
+        <div class="cu-col">
+          <div class="cu-sec">상담 단계</div>
+          <div id="cuStage" class="cu-stage"></div>
+          <div class="cu-sec">개인정보</div>
+          <div id="cuFields" class="cred-grid"></div>
+        </div>
+        <div class="cu-col">
+          <div class="cu-sec">건강상태 (고지사항)</div>
+          <div id="cuHealthCats" class="cred-bar cu-hcats"></div>
+          <div id="cuHealthQs" class="cu-hqs"></div>
+          <div id="cuFollow" style="display:none"></div>
+        </div>
+      </div>
+      <div class="cred-form-act cu-act">
+        <button id="cuCancel" class="btn-secondary">취소</button>
+        <button class="btn-secondary cu-gc-form" data-act="gc-form" title="PC에 저장하고 구글 주소록에 등록 → 폰에 자동 동기화">📇 폰 주소록</button>
+        <button id="cuSendOnly" class="btn-secondary cu-send-sm" title="PC 에는 저장하지 않고 워크스페이스 고객 등록 창에만 채워 넣습니다">📤 워크스페이스에만</button>
+        <button id="cuSave" class="btn-secondary cu-send-sm">💾 PC에 저장</button>
+        <button id="cuSaveSend" class="btn-primary cu-save-lg cu-main" title="PC에 저장하고 워크스페이스 고객 등록 창에도 채워 넣습니다">💾📤 PC + 워크스페이스</button>
+      </div>
+    </div>
+
+    <div class="cred-foot">🔐 이 PC 에만 암호화 저장 · 워크스페이스에는 [보내기] 할 때만 채워집니다 · <button class="cred-link vault-lock-btn">잠그기</button></div>
+  </div>
+</div>
+
+<!-- 🔧 개발/보조 도구 — 맨 아래 배치 (평소엔 숨겨짐, 추출 후 표시) -->
+<div id="devToolbar" style="display:none; padding:8px 12px; border-top:1px solid var(--border); background:#f8fafc; gap:6px; flex-wrap:wrap; align-items:center;">
+  <span style="font-size:12px; color:#94a3b8; font-weight:600; margin-right:4px;">🔧 보조</span>
+  <button class="btn-copy" id="btnCopyText">📝 텍스트 복사</button>
+  <button class="btn-copy" id="btnCopyJson">{ } JSON 복사</button>
+  <button class="btn-secondary" id="btnSave">💾 저장</button>
+</div>
+
+<h1 id="psTitle">📤 보장분석으로 보내기</h1>
+<div class="ps-desc" id="psDesc">이 고객에게 고른 특약과 보험사별 조회 결과를 PC 보장분석 앱의 <b>보장 비교</b>로 보냅니다.<br>동기화 폴더에 금고 PIN 으로 암호화해 넣습니다.</div>
+<div id="psSummary"></div>
+<div class="ps-btns"><button id="psCancel" type="button">취소</button><button id="psSend" type="button">보내기</button></div>
+<div id="psStatus"></div>
+
+<!-- 💬 alert/confirm 대체 모달 (popup/dialog.js) -->
+<div class="modal-backdrop" id="modalBackdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <p class="modal-title" id="modalTitle"></p>
+    <p class="modal-body" id="modalBody"></p>
+    <input class="modal-input" id="modalInput" type="text" hidden>
+    <div class="modal-actions">
+      <button class="btn-secondary" id="modalCancel" hidden>취소</button>
+      <button class="btn-primary" id="modalOk">확인</button>
+    </div>
+  </div>
+</div>
+
+<script src="vendor/firebase-app-compat.js"></script>
+<script src="vendor/firebase-auth-compat.js"></script>
+<script src="vendor/firebase-firestore-compat.js"></script>
+<script src="firebase-init.js"></script>
+<script src="ext-auth-gate.js"></script>
+<script src="popup/dialog.js"></script>
+<script src="popup/vault.js"></script>
+<script src="popup/syncfolder.js"></script>
+<script src="popup/pcbox.js"></script>
+<script src="popup/pcsend.js"></script>
+</body>
+</html>

@@ -893,6 +893,7 @@
               const txt = f => { const c = cellOf(f); return c ? ctext(c).trim() : ''; };
               const name = txt('name');
               if (excl.some(w => wHas(name, w))) continue;   // 제외 상품(예: 자동차보험)
+              if (/실손|실비/.test(nsp(name))) continue;   // 실손(실비) 보험은 경고 대상 아님 → 판정 '유지'
               const num = s0 => { const m = String(s0).replace(/,/g, '').match(/\d+(?:\.\d+)?/); return m ? +m[0] : null; };
               const yrs = (() => { const ms = txt('payYears').match(/(\d+)\s*년/g); return ms ? Math.max(...ms.map(x => parseInt(x, 10))) : null; })();
               const ageY = (() => { const d = txt('age').match(/(\d{4})[-.\/](\d{1,2})[-.\/](\d{1,2})/); return d ? (Date.now() - new Date(+d[1], +d[2] - 1, +d[3])) / (365.25 * 864e5) : null; })();
@@ -964,7 +965,7 @@
           // 🏷 1차 상담: 보험마다 판정 뱃지(유지·경고·확인·주의·해지) — 보험사명 칸 오른쪽 끝 + 매니저 의견 칸 왼쪽, 한쪽을 바꾸면 둘 다
           if (consult) {
             const coR = pt.rows.find(x => nsp(x.p.label) === '보험사명'), opR = pt.rows.find(x => /매니저\s*의견/.test(x.p.label));
-            const put = (row, pos) => { if (row) row.p.prod.forEach((c, j) => { const key = keys[j]; if (!c || !key) return; badgeQ.unshift([c, vdBadge(key, pos), 'vd']); }); };
+            const put = (row, pos) => { if (row) row.p.prod.forEach((c, j) => { const key = keys[j]; if (!c || !key || (data.verdict || {})[key] === 'none') return; badgeQ.unshift([c, vdBadge(key, pos), 'vd']); }); };
             put(coR, 'r');
             if (!vdHideCm) put(opR, 'l');
           }
@@ -1438,7 +1439,10 @@
         both.p.prod.forEach((c, i) => {
           const t = cellText(c).replace(/\s+/g, '');
           const m = t.match(/^([^/]*)\/(.*)$/); if (!m || !keys[i]) return;
-          if (m[2] && m[2] !== '본인' && m[2] !== m[1]) out.add(keys[i]);
+          // 🐛 FIX(2026-12-08): '본인,박*진'·'본인,주택1' 처럼 피보험자 목록에 본인(계약자)이 들어 있으면 본인 보험으로 봄
+          //   (예전엔 '본인' 한 글자와 정확히 같을 때만 본인으로 봐서 가족·주택이 함께 든 보험이 '다른 피보험자'로 맨 왼쪽에 끌려갔다)
+          const _ins = m[2] ? m[2].split(/[,，·]/).map(x => x.trim()).filter(Boolean) : [];
+          if (_ins.length && !_ins.some(x => x === '본인' || x === m[1])) out.add(keys[i]);
         });
         break;
       }
@@ -1456,7 +1460,10 @@
   function desiredOrder(cur) {
     const want = Array.isArray(data.order) && data.order.length ? data.order : cur;
     let target = want.filter(k => cur.includes(k)).concat(cur.filter(k => !want.includes(k)));
-    if (diffLeft) { const d = diffKeys(); if (d.size) target = target.filter(k => d.has(k)).concat(target.filter(k => !d.has(k))); }
+    // 🐛 FIX(2026-12-08): 기억한 순서(1차 상담·직접 옮김)가 있으면 그대로 따름 — '다른 피보험자 맨 왼쪽'을 그 위에 또 적용하면
+    //   1차 상담이 경고 보험을 오른쪽으로 모은 순서를 새로고침·CRM 다시 그리기 때마다 되돌려, 보험이 왔다갔다 했다.
+    const _saved = Array.isArray(data.order) && data.order.length;
+    if (diffLeft && !_saved) { const d = diffKeys(); if (d.size) target = target.filter(k => d.has(k)).concat(target.filter(k => !d.has(k))); }
     return target;
   }
 
@@ -1810,7 +1817,7 @@
       p.prod.forEach((c, i) => {
         const k = keys[i], o = k && f[k]; if (!o) return;
         const t = nsp(ctext(c)), t1 = nsp(String(ctext(c)).trim().split(/\n/)[0]);   // 첫 줄만 (차량번호 등 아래 줄 제외)
-        if (lab === '계약자/피보험자') { const m = t1.match(/^([^/]*)\/(.*)$/); if (m) o.who = m[2] === '본인' ? m[1] : m[2]; }
+        if (lab === '계약자/피보험자') { const m = t1.match(/^([^/]*)\/(.*)$/); if (m) { const ins = m[2].split(/[,，·]/).map(x => x.trim()); o.who = ins.some(x => x === '본인' || x === m[1]) ? m[1] : m[2]; } }
         else if (lab === '피보험자') o.who = t;
         else if (/^(납입여부|계약상태|납입상태)$/.test(lab) && /완납|납입완료|납입종료/.test(t)) o.paid = true;
         else if (lab === '보험명') { if (/실손|실비/.test(t) || /실손의료|실비/.test(covText.get(ctext(c).trim()) || '')) o.sil = true; }
@@ -1896,10 +1903,20 @@
   }
   // 경고 버튼 숫자 = 지금 보이는 경고 상품 수 (CRM 필터·페이지를 바꿔도 따라감)
   function syncWarnCount() { let n = 0; try { n = visibleWarnKeys().size; } catch (e) {} if (n !== warnShownN || lastWarnN < 0) { warnShownN = n; lastWarnN = n; renderBar(); } }
-  setInterval(syncWarnCount, 500);
-  setInterval(drawNums, 300);
-  window.addEventListener('scroll', () => drawNums(), true);
-  window.addEventListener('resize', () => drawNums());
+  // ⚡ 가볍게: 예전엔 0.3초·0.5초마다 표 전체를 다시 읽어(탭을 안 볼 때도) CPU 를 계속 씀
+  //   → 화면이 바뀌었을 때(DOM 변화·스크롤·크기)만, 최소 0.4초 간격으로. 탭이 안 보이면 쉼. 놓친 것 대비 2초마다 한 번.
+  let _dnLast = 0, _dnTimer = null;
+  function schedNums() {
+    if (document.hidden || _dnTimer) return;
+    const wait = Math.max(0, 400 - (Date.now() - _dnLast));
+    _dnTimer = setTimeout(() => { _dnTimer = null; _dnLast = Date.now(); try { drawNums(); } catch (e) {} try { syncWarnCount(); } catch (e) {} }, wait);
+  }
+  try { new MutationObserver(schedNums).observe(document.documentElement, { childList: true, subtree: true, characterData: true }); } catch (e) {}
+  setInterval(() => { if (!document.hidden) schedNums(); }, 2000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) schedNums(); });
+  let _dnRaf = 0;   // 스크롤 중엔 번호가 표를 따라가도록 화면 그릴 때마다 한 번
+  window.addEventListener('scroll', () => { if (_dnRaf) return; _dnRaf = requestAnimationFrame(() => { _dnRaf = 0; try { drawNums(); } catch (e) {} }); }, true);
+  window.addEventListener('resize', schedNums);
 
   let moreOpen = false, lastWarnN = -1, warnShownN = 0, taOpen = false;   // taOpen: 'TA' 를 눌러 경고 상품 버튼을 펼쳤는가
   // 🧭 CRM 맨 위 메뉴(홈·고객·네비·문의·노하우) 오른쪽에 버튼 줄을 붙임 — 메뉴를 못 찾으면 예전처럼 오른쪽 위에 떠 있음
@@ -1937,7 +1954,7 @@
     w.classList.toggle('dock', !!d);
     w.style.left = d ? d.left + 'px' : ''; w.style.top = d ? d.top + 'px' : '';
   }
-  setInterval(() => { if (barRoot && alive()) placeBar(); }, 1000);
+  setInterval(() => { if (!document.hidden && barRoot && alive()) placeBar(); }, 1000);
   window.addEventListener('resize', () => { dockSig = '#'; placeBar(); });
   function renderBar() {
     if (!onCover()) { if (barHost) barHost.remove(); barHost = null; return; }
@@ -2020,6 +2037,16 @@
       .dock .bdl{grid-row:3;grid-column:1;width:290px}
       .dock .p{grid-row:3;grid-column:1;max-height:calc(100vh - 150px)}
       .dock .bdl ~ .p{grid-column:2}
+      /* 🏷 뱃지 창 — 가로 한 줄 (2026-12-09): 제목 · 판정 뱃지 · 실비 세대 · 직접 쓰기 */
+      .bdl{flex-direction:row;align-items:center;flex-wrap:nowrap;width:auto;max-width:calc(100vw - 40px);overflow-x:auto;padding:7px 10px;gap:8px;border-radius:14px}
+      .bdl .bdh{flex:0 0 auto;gap:2px;white-space:nowrap}
+      .bdl .bds{flex-wrap:nowrap;flex:0 0 auto}
+      .bdl .bdg{white-space:nowrap}
+      .bdl .gl{margin:0 0 0 4px;padding-left:10px;border-left:1px solid #E6E8EF;white-space:nowrap;flex:0 0 auto}
+      .bdl .bt{width:170px;flex:0 0 170px;padding:6px 10px}
+      .bdl .tip{display:none}
+      .dock .bdl{grid-column:1/-1;width:auto}
+      .dock .bdl ~ .p{grid-row:4;grid-column:1}
       .pwr{display:flex;align-items:center;gap:6px;border:0;height:34px;padding:0 11px 0 5px;border-radius:999px;background:#E5E7EB;color:#6B7280;font-size:12px;letter-spacing:.3px;box-shadow:0 2px 8px rgba(17,24,39,.12);cursor:pointer;transition:background .15s}
       .pwr .kn{width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(17,24,39,.3);transition:transform .15s}
       .pwr.on{background:#10B981;color:#fff;flex-direction:row-reverse;padding:0 5px 0 11px}
@@ -2117,11 +2144,11 @@
           <div class="r bds">${['s-keep', 's-warn', 's-check', 's-care', 'rec', 'note', 'end'].map(k => Object.assign({}, handLook(k), { k, t: badgeStyle(k).t })).map(b => `<button class="bdg ${curBadge === b.k && !GEN_LIST.includes(customBadge) ? 'sel' : ''}" data-a="bd-${b.k}" style="background:${b.bg};color:${b.fg};box-shadow:inset 0 0 0 1px ${b.bd}">${b.t}</button>`).join('')}</div>
           <div class="gl">🩺 실비 세대</div>
           <div class="r bds">${GEN_LIST.map((g, i) => { const b = badgeStyle('rec'); return `<button class="bdg ${customBadge === g ? 'sel' : ''}" data-a="bg-${i}" style="background:${b.bg};color:${b.fg};box-shadow:inset 0 0 0 1px ${b.bd}">${g.replace('🩺 ', '')}</button>`; }).join('')}</div>
-          <input class="bt" maxlength="12" placeholder="직접 쓰기 (비우면 '${badgeStyle(curBadge).t}')" value="${customBadge.replace(/"/g, '&quot;')}">
+          <input class="bt" maxlength="12" title="칸 누르면 붙이기 · 끌면 옮기기 / 뱃지 누르면 선택 → Del 삭제 · 두 번 누르면 수정" placeholder="직접 쓰기 (비우면 '${badgeStyle(curBadge).t}')" value="${customBadge.replace(/"/g, '&quot;')}">
           <div class="tip">칸 누르면 붙이기 · 끌면 옮기기<br>뱃지 누르면 선택 → <b>Del</b> 삭제 · 두 번 누르면 수정</div>
         </div>` : ''}
         <div class="top"><button class="pwr ${enabled ? 'on' : ''}" data-a="power" title="${enabled ? '표시 도구 끄기 — 경고·뱃지·형광펜 등을 모두 숨기고 원래 CRM 화면으로' : '표시 도구 켜기'}"><span class="kn"></span><b>${enabled ? 'ON' : 'OFF'}</b></button>${enabled && !taOpen ? '<button class="ta" data-a="ta" title="눌러서 경고 상품 보기">TA</button>' : ''}${enabled && taOpen ? `<button class="wb" data-a="warnleft" ${warnShownN ? '' : 'disabled'} title="화면에 보이는 경고 상품 ${warnShownN}개 — 누르면 표 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 (Ctrl+Z 로 되돌리기)">⚠ 경고 상품 <b>${warnShownN}개</b></button>` : ''}
-        ${enabled ? `<button class="an ${inConsult() ? 'sel' : ''}" data-a="analysis" title="1차 상담 도구 — 유지·경고·확인·주의 뱃지, 보험료 사선">📊 1차 상담</button>` : ''}${enabled ? '<button class="ws" data-a="wsettings" title="경고 조건 설정 (추가·수정·삭제)">⚙</button>' : ''}${enabled ? `<button class="fab ${mode ? 'on' : ''}" data-a="toggle"><i>${fabIcon}</i>${fabLabel}</button>` : '<span class="offl">표시 도구 꺼짐</span>'}</div>
+        ${enabled ? `<button class="an ${inConsult() ? 'sel' : ''}" data-a="analysis" title="1차 상담 도구 — 유지·경고·확인·주의 뱃지, 보험료 사선">📊 1차 상담</button>` : ''}${enabled && /\/cover\//.test(location.pathname) ? `<button class="an" data-a="paintpro" title="확장 팝업의 🎨 페인트 프로 버튼과 같음 — 이 보장분석 화면을 이미지로 만들어 페인트프로로 보냄">🎨 페인트프로</button>` : ''}${enabled ? '<button class="ws" data-a="wsettings" title="경고 조건 설정 (추가·수정·삭제)">⚙</button>' : ''}${enabled ? `<button class="fab ${mode ? 'on' : ''}" data-a="toggle"><i>${fabIcon}</i>${fabLabel}</button>` : '<span class="offl">표시 도구 꺼짐</span>'}</div>
         ${barOpen && (!enabled || mode === 'hl' || moreOpen) ? `<div class="p">
           ${enabled ? `
           ${mode === 'hl' ? `
@@ -2136,7 +2163,7 @@
             <div class="hk">${TOOLS.map(([a, t]) => `<label>${t}<select data-hk="${a}"><option value="">없음</option>${'1234567890'.split('').map(d => `<option ${hkOf(a) === d ? 'selected' : ''}>${d}</option>`).join('')}</select></label>`).join('')}</div>
             <div class="row2"><span>🎨 페인트프로로 보낼 때</span><div class="seg sm">${[['ask', '물어보기'], ['with', '표시 포함'], ['plain', '순서만']].map(([k, t]) => `<button data-a="pp-${k}" class="${ppMode === k ? 'sel' : ''}">${t}</button>`).join('')}</div></div>
             <button class="tg ${warnOn ? 'sel' : ''}" data-a="warn"><span>⚠ 경고 표시 (갱신·납입 20년↑·CI·보험료)</span><s></s></button>
-            <div class="r dz">${ordered ? '<button class="chip" data-a="order-reset">CRM 원래 순서</button>' : ''}<button class="chip" data-a="clr-hl">형광펜 지우기</button><button class="chip" data-a="clr-ed">글자 원래대로</button><button class="chip" data-a="clr-bd">뱃지 지우기</button>${Object.keys(data.warnOff || {}).length ? `<button class="chip" data-a="wo-reset">해제한 경고 ${Object.keys(data.warnOff).length}개 되살리기</button>` : ''}<button class="chip" data-a="clr-all">전부 지우기</button>${rules.length ? `<button class="chip" data-a="clr-rules">모든 고객 형광펜 ${rules.length}개 지우기</button>` : ''}</div>
+            <div class="r dz">${ordered ? '<button class="chip" data-a="order-reset">CRM 원래 순서</button>' : ''}<button class="chip" data-a="clr-hl">형광펜 지우기</button><button class="chip" data-a="clr-ed">글자 원래대로</button><button class="chip" data-a="clr-bd">뱃지 지우기</button>${Object.values(data.verdict || {}).filter(v => v === 'none').length ? `<button class="chip" data-a="vd-reset">숨긴 판정 뱃지 ${Object.values(data.verdict || {}).filter(v => v === 'none').length}개 되살리기</button>` : ''}${Object.keys(data.warnOff || {}).length ? `<button class="chip" data-a="wo-reset">해제한 경고 ${Object.keys(data.warnOff).length}개 되살리기</button>` : ''}<button class="chip" data-a="clr-all">전부 지우기</button>${rules.length ? `<button class="chip" data-a="clr-rules">모든 고객 형광펜 ${rules.length}개 지우기</button>` : ''}</div>
             <button class="pw" data-a="disable">⏻ 표시 기능 끄기</button>
           </div>` : ''}
           ` : `<div class="tip">꺼져 있어요. 켜면 저장한 표시가 다시 나와요.</div>
@@ -2176,6 +2203,14 @@
     if (a === 'warnleft') { if (leaveConsult()) renderBar(); warnLeft(); return; }
     if (a === 'warnside') { warnSide = warnSide === 'R' ? 'L' : 'R'; try { chrome.storage.local.set({ anno_warn_side: warnSide }); } catch (x) {} renderBar(); toast(`⚠ 경고 보험을 ${warnSide === 'R' ? '오른쪽' : '왼쪽'}으로 모읍니다 — '⚠ 경고 상품'을 누르세요`); return; }
     if (a === 'wsettings') { openWarnSettings(); return; }
+    if (a === 'paintpro') {   // 🎨 팝업의 '페인트 프로' 와 같은 동작 — paint-pro.js 가 만든 숨은 앵커를 누름
+      const anc = document.getElementById('__paintpro_send');
+      if (!anc) { toast('🎨 보장분석 화면이 다 열린 뒤 다시 눌러 주세요 (계속 안 되면 CRM 탭 새로고침)'); return; }
+      closeEditor(); vdClose();
+      toast('🎨 CRM 화면을 이미지로 만들어 페인트프로로 보냅니다');
+      setTimeout(() => { try { anc.click(); } catch (e) {} }, 60);
+      return;
+    }
     if (a === 'analysis') { consultOn = true; mode = 'badge'; bdlHide = false; closeEditor(); barOpen = true; applyAll(); renderBar(); toast('📊 1차 상담 — 뱃지(유지·경고·확인·주의)를 고르고 칸을 누르세요'); (async () => { for (let i = 0; i < 20; i++) { await new Promise(r => setTimeout(r, 250)); if (!applying && currentOrder().length && (warnKeys.size || orderKeys.size || i >= 6)) break; } if (inConsult()) warnLeft('R'); })(); return; }
     if (a === 'warn') { warnOn = !warnOn; try { chrome.storage.local.set({ anno_warn: warnOn }); } catch (x) {} applyAll(); renderBar(); return; }
     if (a === 'diffleft') { diffLeft = !diffLeft; try { chrome.storage.local.set({ anno_diff_left: diffLeft }); } catch (x) {} renderBar(); if (diffLeft) { autoFixes = 0; replayOrder(); } return; }
@@ -2207,6 +2242,7 @@
       if (!confirmBox('기억한 보험 순서를 지우고 원래 순서로 돌아갈까요? (페이지를 새로 불러옵니다)')) return;
       snapshot(); data.order = null; await saveCustomer(); location.reload(); return;
     }
+    else if (a === 'vd-reset') { snapshot(); Object.keys(data.verdict || {}).forEach(k => { if (data.verdict[k] === 'none') delete data.verdict[k]; }); await saveCustomer(); applyAll(); toast('🏷 숨긴 판정 뱃지를 다시 보이게 했습니다'); }
     else if (a === 'wo-reset') { snapshot(); data.warnOff = {}; await saveCustomer(); applyAll(); toast('⚠ 해제한 경고를 모두 다시 표시합니다'); }
     else if (a === 'clr-bd') {
       if (!data.badges.length) { toast('붙인 뱃지가 없습니다'); return; }
@@ -2363,9 +2399,11 @@
   function vdBadge(key, pos) {
     const b = { pos, vdKey: key };
     Object.defineProperty(b, 'c', { get: () => vdOf(key), enumerable: true });
-    Object.defineProperty(b, 't', { get: () => badgeStyle(vdOf(key)).t, enumerable: true });
+    Object.defineProperty(b, 't', { get: () => vdTextOf(key), enumerable: true });
     return b;
   }
+  // ✏️ 판정 뱃지 글자 직접 고치기 (2026-12-09) — data.verdictText[보험] (비우면 기본 글자)
+  function vdTextOf(key) { const t = String(((data.verdictText || {})[key]) || '').trim(); return t || badgeStyle(vdOf(key)).t; }
   let vdBar = null;
   function vdClose() { if (vdBar) { vdBar.remove(); vdBar = null; } }
   function vdOpen(el, key) {
@@ -2374,16 +2412,32 @@
     vdBar.style.cssText = 'position:fixed;z-index:2147483646;display:flex;gap:4px;align-items:center;padding:5px 6px;background:rgba(255,255,255,.98);border-radius:11px;box-shadow:0 6px 22px rgba(17,24,39,.22),0 0 0 1px rgba(17,24,39,.08);font:700 12px/1 "Pretendard","Toss Product Sans",-apple-system,"Malgun Gothic",sans-serif;';
     const cur = vdOf(key);
     vdBar.innerHTML = VD_KEYS.map(k => { const st = handLook(k), on = cur === k; return `<button data-k="${k}" style="all:unset;cursor:pointer;height:24px;padding:0 9px;border-radius:7px;display:flex;align-items:center;background:${st.bg};color:${st.fg};box-shadow:inset 0 0 0 1px ${st.bd}${on ? ',0 0 0 2px #fff,0 0 0 4px #6366F1' : ''};white-space:nowrap">${badgeStyle(k).t}</button>`; }).join('')
-      + ((data.verdict || {})[key] ? '<span style="width:1px;height:18px;background:#E5E7EB;margin:0 2px"></span><button data-k="auto" title="TA 결과대로 (경고·확인·유지)" style="all:unset;cursor:pointer;height:24px;padding:0 8px;border-radius:7px;display:flex;align-items:center;color:#4B5563;background:#F3F4F6">자동</button>' : '');
-    vdBar.addEventListener('pointerdown', ev => { ev.preventDefault(); ev.stopPropagation(); });
+      + '<span style="width:1px;height:18px;background:#E5E7EB;margin:0 2px"></span>'
+      + `<input data-vdt maxlength="14" placeholder="글자 고치기" title="뱃지 글자를 직접 고칩니다 — Enter 로 저장, 비우면 기본 글자" value="${String((data.verdictText || {})[key] || '').replace(/[&"<>]/g, m => ({ '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;' })[m])}" style="all:unset;box-sizing:border-box;width:96px;height:24px;padding:0 7px;border-radius:7px;background:#F4F5F9;box-shadow:inset 0 0 0 1px #E2E5EC;font:600 12px/24px inherit;color:#1F2937;cursor:text">`
+      + '<button data-k="save-t" title="글자 저장" style="all:unset;cursor:pointer;height:24px;padding:0 8px;border-radius:7px;display:flex;align-items:center;color:#fff;background:#4F46E5">저장</button>'
+      + '<button data-k="none" title="이 보험의 판정 뱃지 숨기기 (보험사명·매니저 의견 둘 다)" style="all:unset;cursor:pointer;height:24px;padding:0 8px;border-radius:7px;display:flex;align-items:center;color:#B91C1C;background:#FEF2F2">숨기기</button>'
+      + ((data.verdict || {})[key] || (data.verdictText || {})[key] ? '<span style="width:1px;height:18px;background:#E5E7EB;margin:0 2px"></span><button data-k="auto" title="TA 결과대로 (경고·확인·유지)" style="all:unset;cursor:pointer;height:24px;padding:0 8px;border-radius:7px;display:flex;align-items:center;color:#4B5563;background:#F3F4F6">자동</button>' : '');
+    vdBar.addEventListener('pointerdown', ev => { if (!(ev.target && ev.target.matches && ev.target.matches('[data-vdt]'))) ev.preventDefault(); ev.stopPropagation(); });
+    const tin = vdBar.querySelector('[data-vdt]');
+    const saveText = async () => {
+      snapshot();
+      data.verdictText = data.verdictText || {};
+      const v = tin.value.trim(); if (v) data.verdictText[key] = v; else delete data.verdictText[key];
+      if ((data.verdict || {})[key] === 'none') delete data.verdict[key];
+      vdClose(); await saveCustomer(); applyAll(); renderBar();
+      toast(v ? `🏷 뱃지 글자를 '${v}'(으)로 바꿨습니다 (Ctrl+Z 로 되돌리기)` : '🏷 뱃지 글자를 기본으로 되돌렸습니다');
+    };
+    ['keydown', 'keyup', 'keypress'].forEach(t => tin.addEventListener(t, ev => { ev.stopPropagation(); if (t === 'keydown' && ev.key === 'Enter') { ev.preventDefault(); saveText(); } if (t === 'keydown' && ev.key === 'Escape') vdClose(); }));
     vdBar.addEventListener('click', async ev => {
+      if (ev.target === tin) { ev.stopPropagation(); return; }
       ev.preventDefault(); ev.stopPropagation();
       const b = ev.target.closest('[data-k]'); if (!b) return;
+      if (b.dataset.k === 'save-t') { await saveText(); return; }
       snapshot();
       data.verdict = data.verdict || {};
-      if (b.dataset.k === 'auto') delete data.verdict[key]; else data.verdict[key] = b.dataset.k;
+      if (b.dataset.k === 'auto') { delete data.verdict[key]; if (data.verdictText) delete data.verdictText[key]; } else data.verdict[key] = b.dataset.k;
       vdClose(); await saveCustomer(); applyAll(); renderBar();
-      toast(`🏷 '${badgeStyle(vdOf(key)).t}' — 보험사명·매니저 의견 뱃지를 함께 바꿨습니다 (Ctrl+Z 로 되돌리기)`);
+      toast(data.verdict[key] === 'none' ? '🏷 이 보험의 판정 뱃지를 숨겼습니다 — 되살리기: Ctrl+Z 또는 더보기 ▾ → 숨긴 판정 뱃지 되살리기' : `🏷 '${vdTextOf(key)}' — 보험사명·매니저 의견 뱃지를 함께 바꿨습니다 (Ctrl+Z 로 되돌리기)`);
     });
     document.documentElement.appendChild(vdBar);
     const r = el.getBoundingClientRect(), w = vdBar.offsetWidth, h = vdBar.offsetHeight;
@@ -3139,7 +3193,7 @@
       (m.type === 'childList' && Array.prototype.every.call(m.addedNodes, ours) && Array.prototype.every.call(m.removedNodes, ours)))) return;
     scheduleApply();
   }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });   // CRM이 글자만 바꿔도 다시 입힘
-  setInterval(onRoute, 700);
+  setInterval(() => { if (!document.hidden) onRoute(); }, 700);
   try {
     chrome.storage.onChanged.addListener((ch, area) => {
       if (area !== 'local') return;

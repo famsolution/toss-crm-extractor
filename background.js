@@ -168,12 +168,51 @@ async function _bgCredCardLookup(req, sender) {
     return { ok: true, show: true, locked: true, names };
   }
   const items = creds.filter(c => _credMatchLookup(c, lk))
-    .map(c => ({ 보험사: c['보험사'] || '', ID: c['ID'] || '', 비밀번호: c['비밀번호'] || '', 생년월일: c['생년월일'] || '', 년월일: c['년월일'] || '', 비고: c['비고'] || '' }));
+    .map(c => ({ doc_id: c.doc_id || '', 보험사: c['보험사'] || '', ID: c['ID'] || '', 비밀번호: c['비밀번호'] || '', 생년월일: c['생년월일'] || '', 년월일: c['년월일'] || '', 비고: c['비고'] || '' }));
   if (!items.length) return { ok: true, show: false };
   if (already && !req.force) return { ok: true, show: false, pill: true };
   await markShown();
   return { ok: true, show: true, names, items };
 }
+
+// ✏️ 사이트 카드에서 계정 고치기 (2026-12-08 요청) — 금고가 열려 있을 때만, 이 페이지 보험사 계정만 고칠 수 있다.
+//   고친 항목은 고친 시각(_u)을 새로 찍어 폴더·클라우드 동기화 때 '나중에 고친 쪽'으로 퍼진다.
+async function _bgCredCardSave(req, sender) {
+  const sess = await chrome.storage.session.get('vault_session');
+  const v = sess && sess.vault_session;
+  if (!v || !v.k || !(v.exp > Date.now())) return { ok: false, locked: true, error: 'PC 금고가 잠겨 있습니다 — 확장 아이콘을 눌러 PIN 을 입력한 뒤 저장해 주세요' };
+  const url = (sender && (sender.url || (sender.tab && sender.tab.url))) || '';
+  const local = await chrome.storage.local.get(['vault_creds', CRED_SITES_KEY]);
+  if (!local.vault_creds) return { ok: false, error: '저장된 계정이 없습니다' };
+  const lk = _credLookupUrl(url, local[CRED_SITES_KEY] || []);
+  const key = await crypto.subtle.importKey('raw', _bgB64(v.k), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: _bgB64(local.vault_creds.iv) }, key, _bgB64(local.vault_creds.ct));
+  const arr = JSON.parse(new TextDecoder().decode(pt));
+  const it = Array.isArray(arr) && arr.find(c => c.doc_id && c.doc_id === req.doc_id);
+  if (!it || !_credMatchLookup(it, lk)) return { ok: false, error: '이 사이트의 계정만 고칠 수 있습니다' };
+  const f = req.fields || {};
+  ['ID', '비밀번호', '생년월일', '년월일', '비고'].forEach(k => { if (typeof f[k] === 'string') it[k] = f[k].slice(0, 200); });
+  it._u = Date.now();
+  const enc = async (k, text) => { const iv = crypto.getRandomValues(new Uint8Array(12)); const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode(text)); const b = x => { const u = new Uint8Array(x); let s2 = ''; for (let i = 0; i < u.length; i++) s2 += String.fromCharCode(u[i]); return btoa(s2); }; return { iv: b(iv), ct: b(ct) }; };
+  await chrome.storage.local.set({ vault_creds: await enc(key, JSON.stringify(arr)) });
+  // 🔓 PIN 없이 보는 10초 미리보기 사본도 같이 고침 (켜 둔 경우만)
+  try {
+    const st = await chrome.storage.local.get(['card_cache', 'card_dev_key', 'credPreviewNoPin']);
+    if (st.credPreviewNoPin !== false && st.card_dev_key) {
+      const dk = await crypto.subtle.importKey('raw', _bgB64(st.card_dev_key), { name: 'AES-GCM' }, false, ['encrypt']);
+      const items = arr.map(c => ({ doc_id: c.doc_id || '', 보험사: c['보험사'] || '', ID: c['ID'] || '', 비밀번호: c['비밀번호'] || '', 생년월일: c['생년월일'] || '', 년월일: c['년월일'] || '', 비고: c['비고'] || '' }));
+      await chrome.storage.local.set({ card_cache: await enc(dk, JSON.stringify(items)) });
+    }
+  } catch (e) {}
+  // 열려 있는 팝업·PC 워크스페이스가 있으면 동기화하라고 알림 (없으면 다음에 열 때 _u 로 맞춰짐)
+  try { chrome.runtime.sendMessage({ action: 'vaultChangedBg', name: 'creds' }, () => void chrome.runtime.lastError); } catch (e) {}
+  return { ok: true, item: { doc_id: it.doc_id, 보험사: it['보험사'] || '', ID: it['ID'] || '', 비밀번호: it['비밀번호'] || '', 생년월일: it['생년월일'] || '', 년월일: it['년월일'] || '', 비고: it['비고'] || '' } };
+}
+chrome.runtime.onMessage.addListener((req, sender, sendResponse) => {
+  if (!req || req.action !== 'credCardSave') return;
+  _bgCredCardSave(req, sender).then(sendResponse).catch(e => sendResponse({ ok: false, error: String(e && e.message || e) }));
+  return true;
+});
 
 chrome.runtime.onMessage.addListener((req, sender, sendResponse) => {
   if (!req || req.action !== 'credCardLookup') return;
@@ -320,6 +359,21 @@ chrome.runtime.onMessage.addListener((req, sender, sendResponse) => {
 });
 try { chrome.commands.onCommand.addListener(cmd => { if (cmd === 'open-customers') _bgOpenCustomerSolo(); }); } catch (e) {}
 
+// 👤 토스 CRM 고객정보 화면의 [고객등록] / [정보 업데이트] (content/crm-regbtn.js, 사용자 요청 2026-12-07)
+//   읽은 고객정보는 chrome.storage.session 에만 잠깐 두고(디스크 X) 확장 고객 창(popup/crmreg.js)이 받아 PIN 금고에 저장한다.
+chrome.runtime.onMessage.addListener((req, sender, sendResponse) => {
+  if (!req || req.action !== 'crmRegOpen') return;
+  chrome.storage.local.get(['extAuthOK'], async v => {
+    if (!v || v.extAuthOK !== true) { sendResponse({ ok: false, error: '확장 로그인·관리자 승인이 필요합니다.' }); return; }
+    try {
+      await chrome.storage.session.set({ crmreg_pending: Object.assign({}, req.payload || {}, { tabId: sender && sender.tab ? sender.tab.id : null }) });
+      await _bgOpenCustomerSolo();
+      sendResponse({ ok: true });
+    } catch (e) { sendResponse({ ok: false, error: String(e && e.message || e) }); }
+  });
+  return true;
+});
+
 // 🎨 페인트프로 편집기 열기 (content/paint-pro.js) — 확장 버튼에서 시작하면 페이지의 window.open 이
 //   팝업 차단에 막히므로 여기서 새 탭으로 연다. 보낸 탭 바로 옆에.
 chrome.runtime.onMessage.addListener((req, sender, sendResponse) => {
@@ -460,7 +514,22 @@ async function _bgCalSync() {
     }
   } catch (e) { console.warn('[bg] 캘린더 동기화', e); }
 }
-function _bgCalAlarm() { try { chrome.alarms.get('sdh-calsync', a => { if (!a) chrome.alarms.create('sdh-calsync', { delayInMinutes: 1, periodInMinutes: 1 }); else if (a.periodInMinutes !== 1) { chrome.alarms.clear('sdh-calsync', () => chrome.alarms.create('sdh-calsync', { delayInMinutes: 1, periodInMinutes: 1 })); } }); } catch (e) {} }
+// 💾 확장 고객 창에서 고객을 저장한 직후 — 웹 워크스페이스와 바로 맞춤 (popup/crmreg.js 가 요청)
+chrome.runtime.onMessage.addListener((req, sender, sendResponse) => {
+  if (!req || req.action !== 'custSyncNow') return;
+  (async () => {
+    try {
+      if (typeof cusSync !== 'function') return sendResponse({ ok: false });
+      const co = await cusOptions(); if (!co.on) return sendResponse({ ok: false, off: true });
+      if (!vaultIsUnlocked()) await _vRestoreBg();
+      if (!vaultIsUnlocked()) return sendResponse({ ok: false, locked: true });
+      const r = await cusSync({});
+      sendResponse({ ok: true, r });
+    } catch (e) { sendResponse({ ok: false, error: String(e && e.message || e) }); }
+  })();
+  return true;
+});
+function _bgCalAlarm() { try { chrome.alarms.get('sdh-calsync', a => { if (!a) chrome.alarms.create('sdh-calsync', { delayInMinutes: 1, periodInMinutes: 10 }); else if (a.periodInMinutes !== 10) { chrome.alarms.clear('sdh-calsync', () => chrome.alarms.create('sdh-calsync', { delayInMinutes: 1, periodInMinutes: 10 })); } }); } catch (e) {} }
 _bgCalAlarm();
 chrome.alarms.onAlarm.addListener(a => { if (a.name === 'sdh-calsync') _bgCalSync(); });
 // PIN 을 넣으면(세션 키가 생기면) 바로 한 번
@@ -472,3 +541,30 @@ try {
     if (area === 'local' && (ch.vault_customers || ch.vault_events)) { clearTimeout(_bgCalT); _bgCalT = setTimeout(_bgCalSync, 2500); }
   });
 } catch (e) {}
+
+// 📤 보험료 비교 화면의 [보장분석으로 보내기] → 보내기 창(pcsend.html) 열기 (2026-12-06)
+//   내용은 chrome.storage.session(메모리, 디스크 X, 확장 화면만 읽음)에 잠깐 두고, 창이 PIN·폴더 권한을 받아 보낸다.
+chrome.runtime.onMessage.addListener((req, sender, sendResponse) => {
+  if (!req || req.action !== 'pcSendOpen') return;
+  (async () => {
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    await chrome.storage.session.set({ ['pcsend_' + id]: req.data });
+    await chrome.windows.create({ url: chrome.runtime.getURL('pcsend.html?id=' + id), type: 'popup', width: 480, height: 640, focused: true });
+    return { ok: true };
+  })().then(sendResponse).catch(e => sendResponse({ ok: false, error: String(e && e.message || e) }));
+  return true;
+});
+
+// ↩ 보험료 비교 화면의 [지난 조건 다시 넣기] → 기록 고르기 창 (pcsend.html?mode=refill) — 고른 기록은 그 탭으로 돌려보냄
+chrome.runtime.onMessage.addListener((req, sender, sendResponse) => {
+  if (!req || req.action !== 'pcRefillOpen') return;
+  const tabId = sender && sender.tab && sender.tab.id;
+  if (tabId == null) { sendResponse({ ok: false, error: '탭을 찾지 못함' }); return; }
+  (async () => {
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    await chrome.storage.session.set({ ['pcrefill_' + id]: { tab: tabId, q: String(req.q || '').slice(0, 40) } });   // 고객 이름은 주소에 넣지 않음
+    await chrome.windows.create({ url: chrome.runtime.getURL('pcsend.html?mode=refill&id=' + id), type: 'popup', width: 760, height: 640, focused: true });
+    return { ok: true };
+  })().then(sendResponse).catch(e => sendResponse({ ok: false, error: String(e && e.message || e) }));
+  return true;
+});

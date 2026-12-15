@@ -66,7 +66,8 @@ const CU_FIELDS = [
   { k: '이메일', label: '이메일', mode: 'email' },
   { k: '다음예약일시', label: '다음 상담 예약', type: 'datetime-local' },   // 🗂 PC 워크스페이스 캘린더에 표시
   { k: '주소', label: '주소', wide: true },
-  { k: '메모', label: '메모', wide: true, area: true }
+  { k: '메모', label: '메모 (상담내용)', wide: true, area: true },
+  { k: '가입설계요청', label: '가입 설계 요청 정보 (토스 CRM)', wide: true, area: true }
 ];
 
 // 상담 단계 — 웹 워크스페이스와 같은 이름(보내면 워크스페이스 상담 단계에 들어감)
@@ -315,6 +316,91 @@ function cuRenderList() {
 }
 
 // ── 입력 화면 ──
+// ═══ 🚗 운전 정보 맞추기 (사용자 요청 2026-12-07) ═══
+//   고객정보 '운전여부' ↔ 건강고지 '운전여부' 질문(모든 분류)을 항상 같게 둔다.
+//   한쪽을 바꾸면 다른 쪽도 바뀌고, 각 쪽을 마지막으로 바꾼 때를 '운전여부_수정일' · '건강운전_수정일' 에 남긴다.
+//   열 때·저장할 때 서로 다르면 최근에 바꾼 쪽을 앞세워 물어본다. 한쪽만 비었으면 조용히 채운다.
+const CU_DRV_ALIAS = { '미운전': '운전 안함', '비운전': '운전 안함', '운전안함': '운전 안함', '해당없음': '운전 안함', '없음': '운전 안함', '안함': '운전 안함',
+  '개인용': '자가용', '자가용': '자가용', '승용차': '자가용', '승용': '자가용', '자차': '자가용', '자가': '자가용', '개인': '자가용',
+  '업무용': '영업용', '영업용': '영업용', '사업용': '영업용', '상업용': '영업용', '영업': '영업용', '용달': '용달', '버스': '버스', '트럭': '트럭', '화물': '트럭' };
+const _CU_DRV_KEYS = Object.keys(CU_DRV_ALIAS).sort((a, b) => b.length - a.length);
+function _cuDrvNorm(v) {
+  const s = String(v == null ? '' : v).trim(); if (!s) return '';
+  const k = s.replace(/\s+/g, ''); if (CU_DRV_ALIAS[s]) return CU_DRV_ALIAS[s]; if (CU_DRV_ALIAS[k]) return CU_DRV_ALIAS[k];
+  for (const a of _CU_DRV_KEYS) if (k.indexOf(a) >= 0) return CU_DRV_ALIAS[a];
+  return s;
+}
+function _cuDrvIdx(cat) { return _cuQs(cat).findIndex(q => _cuQType(q) === 'drv'); }
+function _cuDrvAns(v) { if (!v || typeof v !== 'object') return String(v || '').trim(); return v.value === '기타(직접입력)' ? String(v.etc || '').trim() : String(v.value || '').trim(); }
+function _cuDrvHealth(c) {   // 건강고지 운전 답 (지금 분류 먼저)
+  const st = (c && c.health && c.health.state) || {};
+  const cats = [c && c.health && c.health.cat].concat(_cuTpl.categories, Object.keys(st)).filter((x, i, a) => x && a.indexOf(x) === i);
+  for (const cat of cats) { const i = _cuDrvIdx(cat); if (i < 0) continue; const a = _cuDrvAns((st[cat] || {})[i]); if (a) return a; }
+  return '';
+}
+function _cuDrvSetHealth(c, val) {   // 운전 질문이 있는 모든 분류에 같은 답
+  if (!c.health) c.health = { cat: '일반체', state: {} };
+  if (!c.health.state) c.health.state = {};
+  const v = String(val || '').trim();
+  _cuTpl.categories.concat(Object.keys(c.health.state)).filter((x, i, a) => a.indexOf(x) === i).forEach(cat => {
+    const i = _cuDrvIdx(cat); if (i < 0) return;
+    if (!c.health.state[cat]) c.health.state[cat] = {};
+    c.health.state[cat][i] = !v ? { value: '', etc: '' } : CU_DRV_OPTS.includes(v) && v !== '기타(직접입력)' ? { value: v, etc: '' } : { value: '기타(직접입력)', etc: v };
+  });
+}
+function _cuDrvSetInfo(c, val) {
+  c['운전여부'] = val;
+  const dv = document.querySelector('#cuFields [data-k="운전여부"]');
+  if (dv) { if (val && !Array.from(dv.options).some(o => o.value === val)) { const o = document.createElement('option'); o.value = o.textContent = val; dv.appendChild(o); } dv.value = val; }
+}
+function _cuDrvStampBoth(c) { const n = _cuNow(); c['운전여부_수정일'] = n; c['건강운전_수정일'] = n; }
+async function _cuDrvAsk(info, health, infoAt, healthAt) {   // → 'info' | 'health'
+  const tInfo = Date.parse(String(infoAt || '').replace(' ', 'T')), tHealth = Date.parse(String(healthAt || '').replace(' ', 'T'));
+  const healthNewer = !isNaN(tHealth) && (isNaN(tInfo) || tHealth > tInfo);
+  const first = healthNewer ? 'health' : 'info';
+  const lab = k => k === 'info' ? `고객정보 '${info}'` : `건강고지 '${health}'`;
+  const when = t => t ? ` (마지막 수정 ${String(t).slice(0, 16)})` : ' (수정 기록 없음)';
+  const msg = `고객정보와 건강고지의 운전 정보가 서로 다릅니다.\n\n• 고객정보 운전여부: ${info}${when(infoAt)}\n• 건강고지 운전여부: ${health}${when(healthAt)}\n\n` +
+    (isNaN(tInfo) && isNaN(tHealth) ? '어느 쪽으로 맞출까요?' : `마지막에 바꾼 쪽은 ${lab(first)} 입니다. 어느 쪽으로 맞출까요?`);
+  const els = typeof __dlgEls === 'function' ? __dlgEls() : {};
+  const okT = els.ok && els.ok.textContent, caT = els.cancel && els.cancel.textContent;
+  const p = showConfirm(msg, '🚗 운전 정보 맞추기');
+  // 버튼 글이 길어 넘치지 않게: 짧은 두 줄 글 + 버튼이 글에 맞게 줄바꿈 (닫힌 뒤 원래대로)
+  const btnLab = k => (k === 'info' ? '고객정보대로' : '건강고지대로') + '\n' + (k === 'info' ? info : health);
+  const BS = 'white-space:pre-line;word-break:keep-all;overflow-wrap:anywhere;height:auto;min-height:44px;line-height:1.35;padding:8px 10px;flex:1 1 0;min-width:0;text-align:center';
+  const okS = els.ok && els.ok.getAttribute('style'), caS = els.cancel && els.cancel.getAttribute('style');
+  try {
+    if (els.ok) { els.ok.textContent = btnLab(first); els.ok.style.cssText += ';' + BS; }
+    if (els.cancel) { els.cancel.textContent = btnLab(first === 'info' ? 'health' : 'info'); els.cancel.style.cssText += ';' + BS; }
+  } catch (e) {}
+  const r = await p;
+  try {
+    if (els.ok) { els.ok.textContent = okT; if (okS == null) els.ok.removeAttribute('style'); else els.ok.setAttribute('style', okS); }
+    if (els.cancel) { els.cancel.textContent = caT; if (caS == null) els.cancel.removeAttribute('style'); else els.cancel.setAttribute('style', caS); }
+  } catch (e) {}
+  return r ? first : (first === 'info' ? 'health' : 'info');
+}
+let _cuDrvAsking = false;
+async function _cuDrvCheck() {   // 고쳐 맞춘 게 있으면 true
+  const c = _cuEdit; if (!c || _cuDrvAsking) return false;
+  const info = _cuDrvNorm(c['운전여부']), hRaw = _cuDrvHealth(c), health = _cuDrvNorm(hRaw);
+  if (!info && !health) return false;
+  if (info === health) return false;
+  if (!health) { _cuDrvSetHealth(c, info); c['건강운전_수정일'] = c['운전여부_수정일'] || _cuNow(); cuRenderHealth(); return true; }
+  if (!info) { _cuDrvSetInfo(c, hRaw); _cuDrvSetHealth(c, hRaw); c['운전여부_수정일'] = c['건강운전_수정일'] || _cuNow(); cuRenderHealth(); return true; }
+  _cuDrvAsking = true;
+  try {
+    const pick = await _cuDrvAsk(info, health, c['운전여부_수정일'], c['건강운전_수정일']);
+    if (_cuEdit !== c) return false;
+    const val = pick === 'info' ? String(c['운전여부'] || '').trim() : hRaw;
+    _cuDrvSetHealth(c, val); _cuDrvSetInfo(c, val);
+    _cuDrvStampBoth(c);
+    cuRenderHealth();
+    showToast(`🚗 운전 정보를 '${pick === 'info' ? info : health}' 로 맞췄습니다`);
+    return true;
+  } finally { _cuDrvAsking = false; }
+}
+
 function cuOpenForm(c) {
   _cuEdit = c ? JSON.parse(JSON.stringify(c)) : { id: '', health: { cat: '일반체', state: {} } };
   if (!_cuEdit.health) _cuEdit.health = { cat: '일반체', state: {} };
@@ -332,6 +418,7 @@ function cuOpenForm(c) {
   }).join('');
   cuRenderStage();
   cuRenderHealth();
+  setTimeout(() => { _cuDrvCheck(); }, 120);   // 🚗 운전 정보가 서로 다르면 물어봄
   document.getElementById('cuListView').style.display = 'none';
   document.getElementById('cuFormView').style.display = '';
   document.querySelector('#cuFields [data-k="고객명"]')?.focus();
@@ -418,6 +505,7 @@ async function cuSave() {
   _cuCapturePending();
   _cuReadFields();
   if (!_cuEdit['고객명']) { await showAlert('이름을 입력하세요.'); return null; }
+  await _cuDrvCheck();   // 🚗 저장 전에도 운전 정보 맞춤
   if (!(await _cuConfirmHealth())) return null;
   if (!vaultIsUnlocked()) { await showAlert('금고가 잠겨 있습니다. PIN 으로 잠금을 풀어 주세요.'); return null; }
   const before = _cuList.slice();
@@ -894,15 +982,18 @@ function _cuOnChange(e) {
     return;
   }
   if (!_cuEdit || !el.dataset) return;
+  // 🚗 고객정보 운전여부를 바꾸면 → 건강고지 운전(모든 분류)도
+  if (el.dataset.k === '운전여부') { _cuEdit['운전여부'] = el.value; _cuDrvSetHealth(_cuEdit, el.value); _cuDrvStampBoth(_cuEdit); cuRenderHealth(); return; }
   const i = Number(el.dataset.i);
   if (el.dataset.act === 'hsel') {
     const prev = (_cuEdit.health.state[_cuHealthCat] || {})[i] || {};
     _cuHSet(i, { value: el.value, etc: el.value === '기타(직접입력)' ? (prev.etc || '') : '' });
     // 일반체·간편 1번(운전) 을 고르면 개인정보 '운전여부' 도 맞춘다 (워크스페이스와 같은 동작)
     const q = _cuQs(_cuHealthCat)[i] || '';
-    if (_cuQType(q) === 'drv' && el.value && el.value !== '기타(직접입력)') {
-      const dv = document.querySelector('#cuFields [data-k="운전여부"]');
-      if (dv && Array.from(dv.options).some(o => o.value === el.value)) dv.value = el.value;
+    if (_cuQType(q) === 'drv') {
+      const a = el.value === '기타(직접입력)' ? (prev.etc || '') : el.value;
+      if (a) { _cuDrvSetHealth(_cuEdit, a); _cuDrvSetInfo(_cuEdit, a); _cuDrvStampBoth(_cuEdit); }
+      else _cuEdit['건강운전_수정일'] = _cuNow();
     }
     cuRenderHealth();
   }
@@ -911,7 +1002,13 @@ function _cuOnInput(e) {
   const el = e.target;
   if (!_cuEdit || !el.dataset) return;
   const i = Number(el.dataset.i);
-  if (el.dataset.act === 'hetc') { const cur = (_cuEdit.health.state[_cuHealthCat] || {})[i] || {}; _cuHSet(i, { value: cur.value || '', etc: el.value }); }
+  if (el.dataset.act === 'hetc') {
+    const cur = (_cuEdit.health.state[_cuHealthCat] || {})[i] || {}; _cuHSet(i, { value: cur.value || '', etc: el.value });
+    if (_cuQType(_cuQs(_cuHealthCat)[i] || '') === 'drv' && el.value.trim()) {   // 🚗 직접 입력한 운전도 고객정보와 다른 분류에
+      const keep = _cuEdit.health.state[_cuHealthCat][i]; _cuDrvSetHealth(_cuEdit, el.value.trim()); _cuEdit.health.state[_cuHealthCat][i] = keep;
+      _cuDrvSetInfo(_cuEdit, el.value.trim()); _cuDrvStampBoth(_cuEdit);
+    }
+  }
   if (el.dataset.act === 'hsingle') _cuHSet(i, { value: el.value });
 }
 function _cuOnKey(e) {

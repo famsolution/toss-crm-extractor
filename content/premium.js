@@ -57,7 +57,8 @@ function extractPremiumComparison() {
     const guide = parseInt(chk.getAttribute('guide_coverage_amount') || '0', 10);
     const valInput = li.querySelector(`#input_${cd}`);
     const value = valInput ? (parseInt(String(valInput.value || '0').replace(/[^0-9]/g, ''), 10) || 0) : 0;
-    result.coverages.push({ cd, name, guideAmount: guide, currentValue: value, premiums: {} });
+    // checked: 이 고객에게 고른 특약인지 (보장분석 보내기에서 고른 특약만 추림)
+    result.coverages.push({ cd, name, guideAmount: guide, currentValue: value, checked: !!chk.checked, premiums: {} });
   });
 
   // ── 보험료 그리드 (회사×담보) ──

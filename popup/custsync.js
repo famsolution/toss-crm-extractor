@@ -10,7 +10,9 @@
 // ═══════════════════════════════════════════════════════════════════
 const CUS_KEYS = { opt: 'custsync_opt', state: 'custsync_state', map: 'custsync_map', qs: 'custsync_qs', lock: 'custsync_lock' };
 const CUS_FIELDS = ['고객명', '연락처', '생년월일', '주민등록번호', '성별', '통신사', '직업', '하는일', '키', '몸무게', '운전여부', '이메일', '다음예약일시', '주소', '상담단계'];
-const CUS_FULL_MS = 3600 * 1000;   // 웹 일부 화면이 최근수정일을 UTC 로 남겨 '바뀐 것만' 에서 빠질 수 있음 → 1시간마다 전체
+// 🚗 운전 정보를 마지막으로 바꾼 때 — 함께 주고받지만 '바뀜' 판단(지문)에는 넣지 않는다 (넣으면 모든 고객이 한꺼번에 다시 올라감)
+const CUS_EXTRA = ['운전여부_수정일', '건강운전_수정일'];
+const CUS_FULL_MS = 3 * 3600 * 1000;   // 🪙 2026-12-15 1시간 → 3시간 (전체 읽기는 고객 수만큼 읽기 비용이 듦)   // 웹 일부 화면이 최근수정일을 UTC 로 남겨 '바뀐 것만' 에서 빠질 수 있음 → 1시간마다 전체
 const _cusMe = Math.random().toString(36).slice(2);
 let _cusBusy = false, _cusTimer = null;
 
@@ -152,6 +154,7 @@ function _cusExtToWeb(c, prev, qsAll) {
   if (prevH && prevH.legacy) { /* 웹의 옛 형식 건강고지는 합칠 수 없으니 그대로 둔다 (웹 저장 규칙과 같음) */ }
   else if (!_cusHealthEmpty(st)) { const h = _cusHealthToWeb(c.health, qsAll, prev && prev['고지사항_내용']); out['고지사항_유형'] = h.type; out['고지사항_내용'] = h.text; }
   else if (prev && !_cusHealthEmpty(_cusHealthFromWeb(prev['고지사항_유형'], prev['고지사항_내용']).state)) { out['고지사항_유형'] = ''; out['고지사항_내용'] = ''; }
+  CUS_EXTRA.forEach(k => { const v = String(c[k] || '').trim(); if (v && (!prev || v >= String(prev[k] || ''))) out[k] = v; });
   out['최근수정일'] = _cusNow();
   out.ext_id = c.id;
   return out;
@@ -166,6 +169,7 @@ function _cusWebToExt(d, cur) {
     c[k] = v;
   });
   c['메모'] = String(d['상담이력'] || '');
+  CUS_EXTRA.forEach(k => { const v = String(d[k] || '').trim(); if (v && v >= String(c[k] || '')) c[k] = v; });
   const h = _cusHealthFromWeb(d['고지사항_유형'], d['고지사항_내용']);
   if (h.legacy && cur && cur.health) { /* 웹이 옛 형식 글이면 확장의 건강상태를 그대로 둔다 */ }
   else if (!_cusHealthEmpty(h.state) || (cur && !_cusHealthEmpty(cur.health && cur.health.state))) c.health = { cat: h.cat, state: h.state };
@@ -389,4 +393,5 @@ async function _cusRun(opt) {
 // 화면이 있으면: 고객을 저장하면 곧바로, 그 외엔 30초마다 (보이는 동안)
 document.addEventListener('vault-changed', e => { if (e.detail && e.detail.name === 'customers' && !_cusBusy) { clearTimeout(_cusTimer); _cusTimer = setTimeout(() => cusSync({}), 1500); } });
 document.addEventListener('vault-unlocked', () => setTimeout(() => cusSync({}), 2500));
-setInterval(() => { if (document.visibilityState === 'visible') cusSync({}); }, 30000);
+// 🪙 2026-12-15 읽기 비용 절감 — 30초 → 5분 (고객을 저장하면 위 vault-changed 로 곧바로 올라감)
+setInterval(() => { if (document.visibilityState === 'visible') cusSync({}); }, 300000);

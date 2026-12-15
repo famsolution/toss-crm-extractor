@@ -98,7 +98,7 @@
       <label for="tm_auto"     class="tm-btn">🤖 자동 감지</label>
       <label for="tm_consult"  class="tm-btn">📝 워크스페이스(상담등록)</label>
       <label for="tm_std"      class="tm-btn">📊 표준 보장분석</label>
-      <label for="tm_plan"     class="tm-btn">📐 가설계 탭</label>
+      <label for="tm_plan"     class="tm-btn">📐 보장 비교 탭</label>
       <label for="tm_prem"     class="tm-btn">OK마이보험비교</label>
       <label for="tm_paintpro" class="tm-btn">🎨 페인트 프로</label>
       <label for="tm_absence"  class="tm-btn">부재고객[경고]</label>
@@ -294,6 +294,7 @@
         <select id="gcPrefix" class="cu-gc-pfx" title="주소록 이름 앞에 붙는 접두어 (워크스페이스와 같음)"><option value="ㄴ.">ㄴ.</option><option value="ㅈ.">ㅈ.</option></select>
         <button class="cred-copy" data-act="gc-set" title="주소록 저장 이름 형식·자동 등록 설정">⚙️ 번호저장 설정</button>
         <button class="cred-copy" data-act="gc-guide" title="폰 주소록 연동 사용법">📖 사용법</button>
+        <button id="cuFolderBtn" class="cred-copy" title="새 고객을 등록할 때 날짜·이름 폴더를 만들 위치">📂 고객 폴더 정하기</button>
         <span class="cred-sp"></span><span id="cuCount" class="cred-count"></span>
       </div>
       <div id="cuList" class="cred-list"></div>
@@ -370,9 +371,12 @@
 <script src="popup/customers.js"></script>
 <script src="popup/pcmove.js"></script>
 <script src="popup/syncfolder.js"></script>
+<script src="popup/pcbox.js"></script>
 <script src="popup/autopage.js"></script>
 <script src="popup/oneclick.js"></script>
 <script src="popup/gcontacts.js"></script>
+<script src="popup/crmreg.js"></script>
+<script src="popup/custfolder.js"></script>
 <script src="popup/credsync.js"></script>
 <script src="popup/update.js"></script>
 <script src="popup/anno.js"></script>
